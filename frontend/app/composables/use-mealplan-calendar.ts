@@ -76,7 +76,7 @@ export interface MealPlanCalendarContext {
  */
 export function isFreeSpaceClick(event: MouseEvent): boolean {
   const target = event.target as HTMLElement | null;
-  return !target?.closest("button, a, input, .v-btn, .v-chip, .meal-list-item");
+  return !target?.closest("button, a, input, .v-btn, .v-chip, .v-card");
 }
 
 export const MEAL_PLAN_CALENDAR: InjectionKey<MealPlanCalendarContext> = Symbol("meal-plan-calendar");
