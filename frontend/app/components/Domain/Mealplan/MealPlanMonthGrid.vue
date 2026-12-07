@@ -117,6 +117,9 @@ function cellClasses(day: Date) {
 
 .weekday {
   padding: 0.375rem 0.5rem;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 
@@ -173,7 +176,7 @@ function cellClasses(day: Date) {
 
 /* days that are over get a gray background; their meals turn gray in MealPlanEntry */
 .month-cell.is-past {
-  background-color: rgba(var(--v-theme-on-surface), 0.04);
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
 }
 
 .month-cell.is-past .day-number {
@@ -188,17 +191,18 @@ function cellClasses(day: Date) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.25rem 0.5rem;
-  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 0.125rem 0.375rem 0.125rem 0.625rem;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background-color: rgba(var(--v-theme-primary), 0.05);
 }
 
 .week-band.is-past {
-  background-color: rgba(var(--v-theme-on-surface), 0.05);
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
 }
 
 .week-band-label {
   flex-shrink: 0;
-  font-weight: 500;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 
 /* on a phone a month cell is too small for its own controls: a tap anywhere opens the day */

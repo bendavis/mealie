@@ -80,14 +80,14 @@
             <v-list-item-title>{{ $t("meal-plan.calendar-feed") }}</v-list-item-title>
           </v-list-item>
           <v-list-item :prepend-icon="$globals.icons.cog" to="/household/mealplan/settings">
-            <v-list-item-title>{{ $t("general.settings") }}</v-list-item-title>
+            <v-list-item-title>{{ $t("meal-plan.meal-plan-rules") }}</v-list-item-title>
           </v-list-item>
         </v-list>
       </v-menu>
     </div>
 
     <v-expand-transition>
-      <v-card v-if="!sidebar && calendarOpen" variant="outlined" class="mb-3 d-flex justify-center">
+      <v-card v-if="!sidebar && calendarOpen" variant="flat" border class="mb-3 d-flex justify-center">
         <MealPlanRangeCalendar
           :selection="selection"
           :first-day-of-week="firstDayOfWeek"
@@ -99,7 +99,7 @@
 
     <div class="planner-body">
       <aside v-if="sidebar" class="sidebar">
-        <v-card variant="outlined">
+        <v-card variant="flat" border>
           <MealPlanRangeCalendar
             :selection="selection"
             :first-day-of-week="firstDayOfWeek"
