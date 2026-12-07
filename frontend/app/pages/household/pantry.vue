@@ -21,7 +21,6 @@
       :label="$t('household.search-foods-to-add')"
       :prepend-inner-icon="$globals.icons.search"
       :loading="saving"
-      :disabled="saving"
       variant="outlined"
       density="comfortable"
       hide-details
