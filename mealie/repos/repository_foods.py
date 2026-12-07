@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from pydantic import UUID4
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import joinedload, with_expression
 
 from mealie.db.models.household.shopping_list import ShoppingListItem
@@ -9,6 +9,7 @@ from mealie.db.models.recipe.ingredient import (
     IngredientFoodModel,
     RecipeIngredientModel,
     RecipeIngredientSubstitutionModel,
+    households_to_ingredient_foods,
 )
 from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut
 
@@ -29,6 +30,45 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
     def _get_food(self, id: UUID4) -> IngredientFoodModel:
         stmt = select(self.model).filter_by(**self._filter_builder(**{"id": id}))
         return self.session.execute(stmt).scalars().one()
+
+    def get_on_hand_ids(self, household_id: UUID4) -> set[UUID4]:
+        """The ids of the group's foods that the household keeps on hand."""
+        stmt = (
+            select(households_to_ingredient_foods.c.food_id)
+            .join(IngredientFoodModel, IngredientFoodModel.id == households_to_ingredient_foods.c.food_id)
+            .where(households_to_ingredient_foods.c.household_id == household_id)
+        )
+        if self.group_id:
+            stmt = stmt.where(IngredientFoodModel.group_id == self.group_id)
+        return set(self.session.execute(stmt).scalars().all())
+
+    def set_on_hand(self, food_id: UUID4, household_id: UUID4, on_hand: bool) -> IngredientFoodOut | None:
+        """
+        Adds or removes the on-hand flag of one household on a food. The flags of other households stay as they are.
+
+        Returns None if the food is not in this group.
+        """
+
+        if self.get_one(food_id) is None:
+            return None
+
+        link = households_to_ingredient_foods.c
+        is_set = self.session.execute(
+            select(link.food_id).where(link.food_id == food_id, link.household_id == household_id)
+        ).first()
+
+        if on_hand and not is_set:
+            self.session.execute(
+                insert(households_to_ingredient_foods).values(food_id=food_id, household_id=household_id)
+            )
+        elif not on_hand and is_set:
+            self.session.execute(
+                delete(households_to_ingredient_foods).where(link.food_id == food_id, link.household_id == household_id)
+            )
+
+        self.session.commit()
+        self.session.expire_all()
+        return self.get_one(food_id)
 
     def get_empty(self) -> Sequence[IngredientFoodModel]:
         # a food is only "unused" if it's absent from both recipe ingredients and

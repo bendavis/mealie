@@ -8,6 +8,7 @@ import type {
   ShoppingListItemUpdateBulk,
   ShoppingListMultiPurposeLabelUpdate,
   ShoppingListOut,
+  ShoppingListPantryItemOut,
   ShoppingListUpdate,
 } from "~/lib/api/types/household";
 
@@ -18,6 +19,7 @@ const routes = {
   shoppingListsId: (id: string) => `${prefix}/households/shopping/lists/${id}`,
   shoppingListIdAddRecipe: (id: string) => `${prefix}/households/shopping/lists/${id}/recipe`,
   shoppingListIdRemoveRecipe: (id: string, recipeId: string) => `${prefix}/households/shopping/lists/${id}/recipe/${recipeId}/delete`,
+  shoppingListIdPantry: (id: string) => `${prefix}/households/shopping/lists/${id}/pantry`,
   shoppingListIdUpdateLabelSettings: (id: string) => `${prefix}/households/shopping/lists/${id}/label-settings`,
 
   shoppingListItems: `${prefix}/households/shopping/items`,
@@ -35,6 +37,10 @@ export class ShoppingListsApi extends BaseCRUDAPI<ShoppingListCreate, ShoppingLi
 
   async removeRecipe(itemId: string, recipeId: string, recipeDecrementQuantity = 1) {
     return await this.requests.post(routes.shoppingListIdRemoveRecipe(itemId, recipeId), { recipeDecrementQuantity });
+  }
+
+  async getPantryItems(itemId: string) {
+    return await this.requests.get<ShoppingListPantryItemOut[]>(routes.shoppingListIdPantry(itemId));
   }
 
   async updateLabelSettings(itemId: string, listSettings: ShoppingListMultiPurposeLabelUpdate[]) {
