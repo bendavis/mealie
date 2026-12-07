@@ -2,7 +2,8 @@
   <VueDraggable
     v-model="calendar.lists[key]!"
     tag="div"
-    group="meals"
+    :group="{ name: 'meals', pull: past ? 'clone' : true, put: true }"
+    :clone="copyMeal"
     class="meal-list"
     :class="[`meal-list--${density}`, { 'meal-list--row': row }]"
     :data-index="calendar.indexOf(plan)"
@@ -51,11 +52,12 @@ import type { MealsByDate } from "~/composables/use-group-mealplan";
 import { getEntryTypeText } from "~/composables/use-group-mealplan";
 import type { MealDensity } from "~/composables/use-mealplan-calendar";
 import { useMealPlanCalendar } from "~/composables/use-mealplan-calendar";
-import { planKey } from "~/composables/use-mealplan-drag";
+import { copyMeal, planKey } from "~/composables/use-mealplan-drag";
 
 const props = defineProps<{
   plan: MealsByDate;
   density: MealDensity;
+  /** The day is over: a meal dragged from it is copied, not moved */
   past?: boolean;
   /** Shows at most this many meals and a "+n more" link to the day */
   limit?: number;
