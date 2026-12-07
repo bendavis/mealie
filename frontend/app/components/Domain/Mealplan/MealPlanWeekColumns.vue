@@ -4,25 +4,29 @@
     <div
       v-for="week in weeksWithMeals"
       :key="planKey(week)"
-      class="week-row"
+      class="week-row addable"
       :class="{ 'is-past': isPast(week) }"
+      @click="addOnFreeSpace($event, week.date, week.endDate)"
     >
       <span class="week-label text-caption">{{ weekLabel(week) }}</span>
       <MealPlanMealList :plan="week" density="line" :past="isPast(week)" row />
-      <MealPlanDayActions :day="week.date" :end-date="week.endDate" :meals="week.meals" />
+      <span v-if="!week.meals.length" class="add-hint">{{ $t("meal-plan.add-a-meal") }}</span>
     </div>
     <div
       v-for="day in days"
       :key="day.date.getTime()"
-      class="agenda-day"
+      class="agenda-day addable"
       :class="dayClasses(day)"
+      @click="addOnFreeSpace($event, day.date)"
     >
       <button type="button" class="date-button agenda-date" @click="calendar.openDay(day.date)">
         <span class="weekday">{{ weekdayFormat.format(day.date) }}</span>
         <span class="date-number">{{ day.date.getDate() }}</span>
       </button>
-      <MealPlanMealList :plan="day" density="line" :past="isPast(day)" />
-      <MealPlanDayActions :day="day.date" :meals="day.meals" />
+      <div class="agenda-meals">
+        <MealPlanMealList :plan="day" density="line" :past="isPast(day)" />
+        <span v-if="!day.meals.length" class="add-hint">{{ $t("meal-plan.add-a-meal") }}</span>
+      </div>
     </div>
   </div>
 
@@ -37,38 +41,39 @@
         <span class="weekday">{{ weekdayFormat.format(day.date) }}</span>
         <span class="date-number">{{ day.date.getDate() }}</span>
       </button>
-      <MealPlanDayActions :day="day.date" :meals="day.meals" />
     </div>
 
     <!-- meals for the whole week, in one row across the days, like all-day events -->
     <div
       v-for="week in weeksWithMeals"
       :key="planKey(week)"
-      class="week-row"
+      class="week-row addable"
       :class="{ 'is-past': isPast(week) }"
+      @click="addOnFreeSpace($event, week.date, week.endDate)"
     >
       <span class="week-label text-caption">{{ weekLabel(week) }}</span>
       <MealPlanMealList :plan="week" density="line" :past="isPast(week)" row />
-      <MealPlanDayActions :day="week.date" :end-date="week.endDate" :meals="week.meals" />
+      <span v-if="!week.meals.length" class="add-hint">{{ $t("meal-plan.add-a-meal") }}</span>
     </div>
 
     <div
       v-for="day in days"
       :key="`body-${day.date.getTime()}`"
-      class="cell column-body"
+      class="cell column-body addable"
       :class="dayClasses(day)"
+      @click="addOnFreeSpace($event, day.date)"
     >
       <MealPlanMealList :plan="day" density="tile" :past="isPast(day)" />
+      <span v-if="!day.meals.length" class="add-hint">{{ $t("meal-plan.add-a-meal") }}</span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { isSameDay, isToday } from "date-fns";
-import MealPlanDayActions from "~/components/Domain/Mealplan/MealPlanDayActions.vue";
 import MealPlanMealList from "~/components/Domain/Mealplan/MealPlanMealList.vue";
 import type { MealsByDate } from "~/composables/use-group-mealplan";
-import { isPast, useMealPlanCalendar } from "~/composables/use-mealplan-calendar";
+import { isFreeSpaceClick, isPast, useMealPlanCalendar } from "~/composables/use-mealplan-calendar";
 import { planKey } from "~/composables/use-mealplan-drag";
 
 const props = defineProps<{
@@ -91,6 +96,11 @@ function weekLabel(week: MealsByDate) {
     && isSameDay(week.date, first) && isSameDay(week.endDate, last);
   const label = i18n.t("meal-plan.whole-week");
   return matches ? label : `${label} · ${i18n.d(week.date, "short")} - ${i18n.d(week.endDate!, "short")}`;
+}
+
+/** A click on the free space of a day or a week opens the recipe search for it */
+function addOnFreeSpace(event: MouseEvent, date: Date, endDate: Date | null = null) {
+  if (isFreeSpaceClick(event)) calendar.addMeal(date, endDate);
 }
 
 function dayClasses(day: MealsByDate) {
@@ -124,7 +134,6 @@ function dayClasses(day: MealsByDate) {
 .column-header {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
@@ -206,6 +215,57 @@ function dayClasses(day: MealsByDate) {
 .week-label {
   flex-shrink: 0;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+/* the free space of a day adds a meal */
+.addable {
+  cursor: pointer;
+}
+
+.addable:hover {
+  background-color: rgba(var(--v-theme-primary), 0.04);
+}
+
+.add-hint {
+  padding: 0.25rem;
+  font-size: 0.8125rem;
+  color: rgba(var(--v-theme-on-surface), var(--v-disabled-opacity));
+}
+
+.column-body .add-hint {
+  position: absolute;
+  inset-inline: 0;
+  top: 0.75rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.column-body {
+  position: relative;
+}
+
+.agenda-meals {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.agenda-meals .add-hint {
+  position: absolute;
+  top: 0.25rem;
+  pointer-events: none;
+}
+
+.week-row .add-hint {
+  position: absolute;
+  inset-inline-start: 7rem;
+  pointer-events: none;
+}
+
+.week-row {
+  position: relative;
 }
 
 /* agenda: a row per day with the date on the left */

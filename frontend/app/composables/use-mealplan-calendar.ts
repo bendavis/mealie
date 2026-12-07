@@ -66,8 +66,17 @@ export interface MealPlanCalendarContext {
   /** Touch screens drag after a long press, so a tap still opens a meal and a swipe still scrolls */
   coarsePointer: Ref<boolean>;
   editMeal: (meal: PlanEntryOut) => void;
-  createMeal: (date: Date, endDate?: Date | null) => void;
+  /** Opens the recipe search to add meals on a day, or for the whole week when `endDate` is set */
+  addMeal: (date: Date, endDate?: Date | null) => void;
   openDay: (date: Date) => void;
+}
+
+/**
+ * A click on the free space of a day adds a meal; a click on a meal, a button, or a link does its own thing.
+ */
+export function isFreeSpaceClick(event: MouseEvent): boolean {
+  const target = event.target as HTMLElement | null;
+  return !target?.closest("button, a, input, .v-btn, .v-chip, .meal-list-item");
 }
 
 export const MEAL_PLAN_CALENDAR: InjectionKey<MealPlanCalendarContext> = Symbol("meal-plan-calendar");

@@ -12,10 +12,10 @@
         :key="planKey(band)"
         class="week-band"
         :class="{ 'is-past': isPast(band) }"
+        @click="onClick($event, band.date, band.endDate)"
       >
         <span class="week-band-label text-caption">{{ $t("meal-plan.whole-week") }}</span>
         <MealPlanMealList :plan="band" :density="compact ? 'thumb' : 'line'" :past="isPast(band)" row :disabled="compact" />
-        <MealPlanDayActions v-if="!compact" :day="band.date" :end-date="band.endDate" :meals="band.meals" />
       </div>
 
       <div class="month-row">
@@ -24,7 +24,7 @@
           :key="day.getTime()"
           class="month-cell"
           :class="cellClasses(day)"
-          @click="compact && calendar.openDay(day)"
+          @click="onClick($event, day)"
         >
           <div class="month-cell-header">
             <button
@@ -36,7 +36,6 @@
             >
               {{ day.getDate() }}
             </button>
-            <MealPlanDayActions v-if="!compact && plan(day)" :day="day" :meals="plan(day)!.meals" />
           </div>
           <MealPlanMealList
             v-if="plan(day)"
@@ -55,10 +54,9 @@
 
 <script setup lang="ts">
 import { format, isToday } from "date-fns";
-import MealPlanDayActions from "~/components/Domain/Mealplan/MealPlanDayActions.vue";
 import MealPlanMealList from "~/components/Domain/Mealplan/MealPlanMealList.vue";
 import type { DateRange, MealsByDate } from "~/composables/use-group-mealplan";
-import { isPast, useMealPlanCalendar, weekPlansFor } from "~/composables/use-mealplan-calendar";
+import { isFreeSpaceClick, isPast, useMealPlanCalendar, weekPlansFor } from "~/composables/use-mealplan-calendar";
 import { planKey } from "~/composables/use-mealplan-drag";
 import type { CalendarWeek } from "~/composables/use-mealplan-range-calendar";
 import { isInRange } from "~/composables/use-mealplan-range-calendar";
@@ -88,6 +86,16 @@ function plan(day: Date) {
 /** Meals planned for a whole week show in a band over the week, only when there are some */
 function bandsFor(weekStart: Date) {
   return weekPlansFor(props.weeksWithMeals, weekStart).filter(week => week.meals.length);
+}
+
+/** On a phone a tap opens the day; on a larger screen a click on the free space of a day adds a meal */
+function onClick(event: MouseEvent, date: Date, endDate: Date | null = null) {
+  if (props.compact) {
+    calendar.openDay(date);
+  }
+  else if (isFreeSpaceClick(event)) {
+    calendar.addMeal(date, endDate);
+  }
 }
 
 function cellClasses(day: Date) {
@@ -125,6 +133,16 @@ function cellClasses(day: Date) {
 
 .month-week + .month-week {
   border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.month-cell,
+.week-band {
+  cursor: pointer;
+}
+
+.month-cell:hover,
+.week-band:hover {
+  background-color: rgba(var(--v-theme-primary), 0.04);
 }
 
 .month-cell {
