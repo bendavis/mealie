@@ -16,6 +16,7 @@
         :size="size"
         variant="text"
         density="comfortable"
+        class="day-add"
       />
     </template>
     <v-list density="compact">
@@ -95,3 +96,16 @@ async function randomMeal(entryType: PlanEntryType) {
   }
 }
 </script>
+
+<style scoped>
+/* every day has one, so they stay quiet; they are still visible without hover */
+.day-add {
+  opacity: 0.45;
+}
+
+.day-add:hover,
+.day-add:focus-visible,
+.day-add[aria-expanded="true"] {
+  opacity: 1;
+}
+</style>
