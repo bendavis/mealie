@@ -1,12 +1,15 @@
 from functools import cached_property
+from typing import Literal
 
 from fastapi import Depends, HTTPException, status
 from pydantic import UUID4
 
+from mealie.core import exceptions
 from mealie.routes._base.base_controllers import BaseUserController
 from mealie.routes._base.controller import controller
 from mealie.routes._base.permissions import Perm, require
 from mealie.routes._base.routers import UserAPIRouter
+from mealie.schema._mealie.mealie_model import MealieModel, MealieOutModel
 from mealie.schema.household import HouseholdOut, HouseholdRecipeSummary
 from mealie.schema.household.household_permissions import SetPermissions
 from mealie.schema.household.household_preferences import HouseholdPreferencesOut, HouseholdPreferencesUpdate
@@ -16,6 +19,15 @@ from mealie.schema.response.pagination import PaginationBase, PaginationQuery
 from mealie.schema.user.user import UserOut
 from mealie.services.household_services.household_service import HouseholdService
 from mealie.services.query_filter.builder import QueryFilterBuilder
+
+
+class PantryStatusUpdate(MealieModel):
+    status: Literal["in_stock", "low", "out"]
+
+
+class PantryStatusesOut(MealieOutModel):
+    statuses: dict[str, str] = {}
+
 
 router = UserAPIRouter(prefix="/households", tags=["Households: Self Service"])
 
@@ -84,6 +96,41 @@ class HouseholdSelfServiceController(BaseUserController):
     @router.get("/statistics", response_model=HouseholdStatistics)
     def get_statistics(self):
         return self.service.calculate_statistics()
+
+    @router.get("/pantry/statuses", response_model=PantryStatusesOut)
+    def get_pantry_statuses(self):
+        """Returns 3-state pantry statuses ('in_stock' | 'low') for foods in the household pantry"""
+        raw = self.service.get_pantry_statuses()
+        return PantryStatusesOut(statuses={str(k): v for k, v in raw.items()})
+
+    @router.put("/pantry/{food_id}/status", response_model=IngredientFoodOut)
+    def set_food_pantry_status(self, food_id: UUID4, payload: PantryStatusUpdate):
+        """Sets 3-state pantry status ('in_stock', 'low', 'out') for a food"""
+        food = self.service.set_food_stock_status(food_id, payload.status)
+        if food is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Food not found")
+        return food
+
+    @router.get("/self/want-to-try", response_model=list[HouseholdRecipeSummary])
+    def get_want_to_try_recipes(self):
+        """Returns recipes in the household's persistent 'Want to Try Soon' queue"""
+        return self.service.get_want_to_try()
+
+    @router.put("/self/recipes/{recipe_slug}/want-to-try", response_model=HouseholdRecipeSummary)
+    def add_recipe_want_to_try(self, recipe_slug: str):
+        """Adds a recipe to the household's 'Want to Try Soon' queue"""
+        try:
+            return self.service.set_want_to_try(recipe_slug, True)
+        except exceptions.NoEntryFound as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Recipe not found") from e
+
+    @router.delete("/self/recipes/{recipe_slug}/want-to-try", response_model=HouseholdRecipeSummary)
+    def remove_recipe_want_to_try(self, recipe_slug: str):
+        """Removes a recipe from the household's 'Want to Try Soon' queue"""
+        try:
+            return self.service.set_want_to_try(recipe_slug, False)
+        except exceptions.NoEntryFound as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Recipe not found") from e
 
     @router.put("/pantry/{food_id}", response_model=IngredientFoodOut)
     def add_food_to_pantry(self, food_id: UUID4):

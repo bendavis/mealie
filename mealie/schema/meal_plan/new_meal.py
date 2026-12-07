@@ -80,6 +80,14 @@ class PlanEntryUpdate(PlanEntryCreate):
     id: int
     group_id: UUID
     user_id: UUID
+    cooked: bool = False
+    timeline_event_id: UUID | None = None
+
+
+class PlanEntryMarkCooked(MealieModel):
+    cooked: bool = True
+    note: str = ""
+    rating: float | None = None
 
 
 class PlanEntrySave(PlanEntryCreate):

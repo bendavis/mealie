@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Column, ForeignKey, UniqueConstraint
+from sqlalchemy import Boolean, Column, ForeignKey, UniqueConstraint
 from sqlalchemy.ext.associationproxy import AssociationProxy, association_proxy
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -28,6 +28,8 @@ class HouseholdToRecipe(SqlAlchemyBase, BaseMixins):
     group_id: AssociationProxy[GUID] = association_proxy("household", "group_id")
 
     last_made: Mapped[datetime | None] = mapped_column(NaiveDateTime)
+    want_to_try: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    want_to_try_at: Mapped[datetime | None] = mapped_column(NaiveDateTime, nullable=True)
 
     @auto_init()
     def __init__(self, **_) -> None:

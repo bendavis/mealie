@@ -42,13 +42,23 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
             stmt = stmt.where(IngredientFoodModel.group_id == self.group_id)
         return set(self.session.execute(stmt).scalars().all())
 
-    def set_on_hand(self, food_id: UUID4, household_id: UUID4, on_hand: bool) -> IngredientFoodOut | None:
-        """
-        Adds or removes the on-hand flag of one household on a food. The flags of other households stay as they are.
+    def get_stock_statuses(self, household_id: UUID4) -> dict[UUID4, str]:
+        """Returns {food_id: stock_status} ('in_stock' | 'low') for the household's pantry foods."""
+        link = households_to_ingredient_foods.c
+        stmt = (
+            select(link.food_id, link.stock_status)
+            .join(IngredientFoodModel, IngredientFoodModel.id == link.food_id)
+            .where(link.household_id == household_id)
+        )
+        if self.group_id:
+            stmt = stmt.where(IngredientFoodModel.group_id == self.group_id)
+        return {row.food_id: row.stock_status for row in self.session.execute(stmt).all()}
 
-        Returns None if the food is not in this group.
+    def set_stock_status(self, food_id: UUID4, household_id: UUID4, stock_status: str) -> IngredientFoodOut | None:
         """
-
+        Sets a 3-state pantry status ('in_stock', 'low', 'out') for one household on a food.
+        'out' removes the row; 'in_stock' and 'low' upsert with the status.
+        """
         if self.get_one(food_id) is None:
             return None
 
@@ -57,18 +67,39 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
             select(link.food_id).where(link.food_id == food_id, link.household_id == household_id)
         ).first()
 
-        if on_hand and not is_set:
-            self.session.execute(
-                insert(households_to_ingredient_foods).values(food_id=food_id, household_id=household_id)
-            )
-        elif not on_hand and is_set:
-            self.session.execute(
-                delete(households_to_ingredient_foods).where(link.food_id == food_id, link.household_id == household_id)
-            )
+        if stock_status == "out":
+            if is_set:
+                self.session.execute(
+                    delete(households_to_ingredient_foods).where(
+                        link.food_id == food_id, link.household_id == household_id
+                    )
+                )
+        else:
+            normalized = "low" if stock_status == "low" else "in_stock"
+            if is_set:
+                self.session.execute(
+                    update(households_to_ingredient_foods)
+                    .where(link.food_id == food_id, link.household_id == household_id)
+                    .values(stock_status=normalized)
+                )
+            else:
+                self.session.execute(
+                    insert(households_to_ingredient_foods).values(
+                        food_id=food_id, household_id=household_id, stock_status=normalized
+                    )
+                )
 
         self.session.commit()
         self.session.expire_all()
         return self.get_one(food_id)
+
+    def set_on_hand(self, food_id: UUID4, household_id: UUID4, on_hand: bool) -> IngredientFoodOut | None:
+        """
+        Adds or removes the on-hand flag of one household on a food. The flags of other households stay as they are.
+
+        Returns None if the food is not in this group.
+        """
+        return self.set_stock_status(food_id, household_id, "in_stock" if on_hand else "out")
 
     def get_empty(self) -> Sequence[IngredientFoodModel]:
         # a food is only "unused" if it's absent from both recipe ingredients and

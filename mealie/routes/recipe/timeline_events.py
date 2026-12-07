@@ -1,4 +1,6 @@
 import shutil
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
 
 from fastapi import Depends, File, Form, HTTPException
@@ -10,6 +12,7 @@ from mealie.routes._base import BaseCrudController, controller
 from mealie.routes._base.mixins import HttpRepo
 from mealie.routes._base.permissions import forbidden
 from mealie.routes._base.routers import MealieCrudRoute, UserAPIRouter
+from mealie.schema._mealie.mealie_model import MealieOutModel
 from mealie.schema.recipe.recipe_timeline_events import (
     RecipeTimelineEventCreate,
     RecipeTimelineEventIn,
@@ -24,6 +27,32 @@ from mealie.schema.response.pagination import PaginationQuery
 from mealie.services import urls
 from mealie.services.event_bus_service.event_types import EventOperation, EventRecipeTimelineEventData, EventTypes
 from mealie.services.recipe.recipe_data_service import RecipeDataService
+
+
+class TimelineTopRecipe(MealieOutModel):
+    recipe_id: UUID4
+    name: str
+    slug: str
+    cook_count: int
+
+
+class TimelineOverdueRecipe(MealieOutModel):
+    recipe_id: UUID4
+    name: str
+    slug: str
+    days_since_made: int
+    rating: float | None = None
+
+
+class TimelineStatsOut(MealieOutModel):
+    current_streak_days: int = 0
+    best_streak_days: int = 0
+    meals_cooked_ytd: int = 0
+    estimated_saved_usd: float = 0.0
+    heatmap: dict[str, int] = {}
+    top_recipes: list[TimelineTopRecipe] = []
+    overdue_recipes: list[TimelineOverdueRecipe] = []
+
 
 router = UserAPIRouter(route_class=MealieCrudRoute, prefix="/timeline/events")
 
@@ -111,6 +140,87 @@ class RecipeTimelineEventsController(BaseCrudController):
         )
 
         return event
+
+    @router.get("/stats", response_model=TimelineStatsOut)
+    def get_stats(self):
+        """Returns cooking streak, YTD meals cooked, 16-week heatmap, Hall of Fame, and overdue high-rated recipes."""
+        today = datetime.now(UTC).date()
+        start_of_year = date(today.year, 1, 1)
+        heatmap_start = today - timedelta(days=111)
+
+        events = self.repo.get_all()
+        cooked_dates: set[date] = set()
+        heatmap_counts: Counter[str] = Counter()
+        recipe_counts: Counter[UUID4] = Counter()
+        last_made_by_recipe: dict[UUID4, date] = {}
+        ytd_count = 0
+
+        for ev in events:
+            ev_date = (ev.timestamp or ev.created_at or datetime.now(UTC)).date()
+            if ev.event_type != TimelineEventType.system.value:
+                cooked_dates.add(ev_date)
+                if ev_date >= start_of_year:
+                    ytd_count += 1
+                if ev_date >= heatmap_start:
+                    heatmap_counts[ev_date.isoformat()] += 1
+                recipe_counts[ev.recipe_id] += 1
+                if ev.recipe_id not in last_made_by_recipe or ev_date > last_made_by_recipe[ev.recipe_id]:
+                    last_made_by_recipe[ev.recipe_id] = ev_date
+
+        # Calculate current & best streak
+        current_streak = 0
+        cursor = today
+        while cursor in cooked_dates or (cursor == today and (today - timedelta(days=1)) in cooked_dates):
+            if cursor in cooked_dates:
+                current_streak += 1
+            elif cursor == today:
+                cursor -= timedelta(days=1)
+                continue
+            else:
+                break
+            cursor -= timedelta(days=1)
+
+        best_streak = 0
+        run = 0
+        prev_d: date | None = None
+        for d in sorted(cooked_dates):
+            run = run + 1 if (prev_d and (d - prev_d).days == 1) else 1
+            best_streak = max(best_streak, run)
+            prev_d = d
+
+        # Resolve recipe metadata for top & overdue lists
+        top_recipes: list[TimelineTopRecipe] = []
+        for rid, cnt in recipe_counts.most_common(5):
+            rec = self.group_recipes.get_one(rid, "id")
+            if rec:
+                top_recipes.append(TimelineTopRecipe(recipe_id=rec.id, name=rec.name, slug=rec.slug, cook_count=cnt))
+
+        overdue: list[TimelineOverdueRecipe] = []
+        for rid, last_d in last_made_by_recipe.items():
+            days_ago = (today - last_d).days
+            if days_ago >= 21:
+                rec = self.group_recipes.get_one(rid, "id")
+                if rec:
+                    overdue.append(
+                        TimelineOverdueRecipe(
+                            recipe_id=rec.id,
+                            name=rec.name,
+                            slug=rec.slug,
+                            days_since_made=days_ago,
+                            rating=rec.rating,
+                        )
+                    )
+        overdue.sort(key=lambda x: (-(x.rating or 0.0), -x.days_since_made))
+
+        return TimelineStatsOut(
+            current_streak_days=current_streak,
+            best_streak_days=best_streak,
+            meals_cooked_ytd=ytd_count,
+            estimated_saved_usd=round(ytd_count * 7.7, 2),
+            heatmap=dict(heatmap_counts),
+            top_recipes=top_recipes,
+            overdue_recipes=overdue[:4],
+        )
 
     @router.get("/{item_id}", response_model=RecipeTimelineEventOut)
     def get_one(self, item_id: UUID4):
