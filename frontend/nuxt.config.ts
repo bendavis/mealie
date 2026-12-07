@@ -53,7 +53,7 @@ export default defineNuxtConfig({
       ],
       script: [
         {
-          innerHTML: `(function(){try{var d=localStorage.getItem('vueuse-color-scheme');var m=d==='dark'||(d!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.style.backgroundColor=m?'#1E1E1E':'#FFFFFF'}catch(e){}})()`,
+          innerHTML: `(function(){try{var d=localStorage.getItem('vueuse-color-scheme');var m=d==='dark'||(d!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.style.backgroundColor=m?'#0B0D10':'#F5F6F8'}catch(e){}})()`,
           type: "text/javascript",
         },
       ],
@@ -73,7 +73,7 @@ export default defineNuxtConfig({
     viewTransition: true,
   },
 
-  css: ["~/assets/main.css", "~/assets/style-overrides.scss"],
+  css: ["~/assets/main.css", "~/assets/mise-tokens.scss", "~/assets/style-overrides.scss"],
 
   runtimeConfig: {
     sessionPassword: process.env.SESSION_PASSWORD || "password-with-at-least-32-characters",
@@ -87,23 +87,23 @@ export default defineNuxtConfig({
       useDark: Boolean(process.env.THEME_USE_DARK) || false,
       themes: {
         dark: {
-          primary: process.env.THEME_DARK_PRIMARY || "#E58325",
-          accent: process.env.THEME_DARK_ACCENT || "#007A99",
-          secondary: process.env.THEME_DARK_SECONDARY || "#973542",
-          success: process.env.THEME_DARK_SUCCESS || "#43A047",
-          info: process.env.THEME_DARK_INFO || "#1976d2",
-          warning: process.env.THEME_DARK_WARNING || "#FF6D00",
-          error: process.env.THEME_DARK_ERROR || "#EF5350",
-          background: "#1E1E1E",
+          primary: process.env.THEME_DARK_PRIMARY || "#FF7A2F",
+          accent: process.env.THEME_DARK_ACCENT || "#60A5FA",
+          secondary: process.env.THEME_DARK_SECONDARY || "#A78BFA",
+          success: process.env.THEME_DARK_SUCCESS || "#34D399",
+          info: process.env.THEME_DARK_INFO || "#60A5FA",
+          warning: process.env.THEME_DARK_WARNING || "#FBBF24",
+          error: process.env.THEME_DARK_ERROR || "#F87171",
+          background: "#0B0D10",
         },
         light: {
-          primary: process.env.THEME_LIGHT_PRIMARY || "#E58325",
-          accent: process.env.THEME_LIGHT_ACCENT || "#007A99",
-          secondary: process.env.THEME_LIGHT_SECONDARY || "#973542",
-          success: process.env.THEME_LIGHT_SUCCESS || "#43A047",
-          info: process.env.THEME_LIGHT_INFO || "#1976d2",
-          warning: process.env.THEME_LIGHT_WARNING || "#FF6D00",
-          error: process.env.THEME_LIGHT_ERROR || "#EF5350",
+          primary: process.env.THEME_LIGHT_PRIMARY || "#E85D04",
+          accent: process.env.THEME_LIGHT_ACCENT || "#2563EB",
+          secondary: process.env.THEME_LIGHT_SECONDARY || "#7C3AED",
+          success: process.env.THEME_LIGHT_SUCCESS || "#059669",
+          info: process.env.THEME_LIGHT_INFO || "#2563EB",
+          warning: process.env.THEME_LIGHT_WARNING || "#D97706",
+          error: process.env.THEME_LIGHT_ERROR || "#DC2626",
         },
       },
     },
@@ -158,10 +158,14 @@ export default defineNuxtConfig({
     },
   },
   fonts: {
+    families: [
+      { name: "Inter", provider: "google" },
+      { name: "JetBrains Mono", provider: "google" },
+    ],
     defaults: {
-      weights: ["100 900"],
-      styles: ["normal", "italic"],
-      subsets: ["cyrillic-ext", "cyrillic", "greek-ext", "greek", "vietnamese", "latin-ext", "latin"],
+      weights: ["400 700"],
+      styles: ["normal"],
+      subsets: ["latin-ext", "latin"],
     },
   },
 
@@ -269,6 +273,14 @@ export default defineNuxtConfig({
         fallback: "en-US",
       },
       defaults: {
+        VCard: {
+          elevation: 0,
+          rounded: "lg",
+        },
+        VBtn: {
+          elevation: 0,
+          rounded: "lg",
+        },
         VOverlay: {
           scrollStrategy: "close",
         },
