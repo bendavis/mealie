@@ -337,8 +337,10 @@ async function randomize() {
   font-size: 0.75rem;
 }
 
-/* one line: a small image and the name, for month cells and the agenda */
+/* one line: a small image and the name, for month cells and the agenda; as wide as its text, so the rest of the day takes clicks */
 .meal--line {
+  width: auto;
+  max-width: 100%;
   font-size: 0.8125rem;
   line-height: 1.25;
 }
