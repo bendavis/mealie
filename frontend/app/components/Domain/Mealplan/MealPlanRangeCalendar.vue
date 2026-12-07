@@ -68,10 +68,6 @@
         </button>
       </template>
     </div>
-
-    <p class="text-caption text-medium-emphasis mt-2 mb-0 px-1">
-      {{ $t("meal-plan.range-calendar-hint") }}
-    </p>
   </div>
 </template>
 
@@ -265,8 +261,8 @@ function dayClasses(day: Date, column: number) {
 .week-number {
   border-radius: 999px;
   margin-inline-end: 0.25rem;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  background-color: rgba(var(--v-theme-on-surface), 0.05);
+  font-size: 0.6875rem;
+  color: rgba(var(--v-theme-on-surface), var(--v-disabled-opacity));
 }
 
 .week-number:hover,

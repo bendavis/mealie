@@ -360,14 +360,12 @@ async function randomize() {
   align-items: stretch;
   gap: 0.25rem;
   padding: 0.25rem;
-  background-color: rgba(var(--v-theme-on-surface), 0.03);
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .meal--tile .meal-image {
   width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 4px;
+  aspect-ratio: 3 / 2;
+  border-radius: 6px;
 }
 
 .meal--tile .meal-name {
