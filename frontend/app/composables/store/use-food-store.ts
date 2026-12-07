@@ -17,6 +17,14 @@ export function resetFoodStore() {
   publicInitialized.value = false;
 }
 
+/** Replaces a food in the store, if the store has it. */
+export function replaceFoodInStore(food: IngredientFoodOut) {
+  const index = store.value.findIndex(f => f.id === food.id);
+  if (index !== -1) {
+    store.value.splice(index, 1, food);
+  }
+}
+
 export const useFoodData = function () {
   return useData<IngredientFoodOut>({
     id: "",

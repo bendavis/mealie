@@ -205,6 +205,35 @@
                           :scale="recipeSection.recipeScale"
                         />
                       </div>
+                      <v-spacer />
+                      <div
+                        v-if="ingredientData.ingredient.food?.id"
+                        class="d-flex align-center flex-shrink-0 ml-2"
+                      >
+                        <v-chip
+                          v-if="isPantryIngredient(ingredientData)"
+                          size="x-small"
+                          color="primary"
+                          variant="tonal"
+                          label
+                        >
+                          {{ $t("household.pantry") }}
+                        </v-chip>
+                        <v-btn
+                          icon
+                          size="small"
+                          variant="text"
+                          :color="isPantryIngredient(ingredientData) ? 'primary' : 'grey'"
+                          :aria-label="isPantryIngredient(ingredientData) ? $t('household.remove-from-pantry') : $t('household.add-to-pantry')"
+                          :title="isPantryIngredient(ingredientData) ? $t('household.remove-from-pantry') : $t('household.add-to-pantry')"
+                          :loading="pantrySavingFoodId === ingredientData.ingredient.food.id"
+                          @click.stop="togglePantry(ingredientData)"
+                        >
+                          <v-icon size="small">
+                            {{ $globals.icons.pantry }}
+                          </v-icon>
+                        </v-btn>
+                      </div>
                     </v-row>
                   </v-container>
                 </v-list-item>
@@ -216,6 +245,18 @@
       <div class="d-flex justify-end mb-4 mt-2">
         <BaseButtonGroup
           :buttons="[
+            ...(hasPantryIngredients ? [
+              {
+                icon: $globals.icons.pantry,
+                text: $t('shopping-list.skip-pantry-items'),
+                event: 'skip-pantry',
+              },
+              {
+                icon: $globals.icons.cartPlus,
+                text: $t('shopping-list.include-pantry-items'),
+                event: 'include-pantry',
+              },
+            ] : []),
             {
               icon: $globals.icons.checkboxMultipleBlankOutline,
               text: $t('shopping-list.uncheck-all-items'),
@@ -229,6 +270,8 @@
           ]"
           @uncheck="bulkCheckIngredients(false)"
           @check="bulkCheckIngredients(true)"
+          @skip-pantry="bulkCheckPantryIngredients(false)"
+          @include-pantry="bulkCheckPantryIngredients(true)"
         />
       </div>
     </BaseDialog>
@@ -239,6 +282,7 @@
 import { toRefs } from "@vueuse/core";
 import { useUserApi } from "~/composables/api";
 import { useIngredientTextParser } from "~/composables/recipes";
+import { isFoodInPantry, useHouseholdPantryActions } from "~/composables/use-household-pantry";
 import { useNewShoppingListForm } from "~/composables/shopping-list-page/use-add-to-shopping-list-dialog";
 import { alert } from "~/composables/use-toast";
 import { useShoppingListPreferences } from "~/composables/use-users/preferences";
@@ -290,6 +334,7 @@ const auth = useMealieAuth();
 const api = useUserApi();
 const preferences = useShoppingListPreferences();
 const { parseIngredientText } = useIngredientTextParser();
+const { setInPantry } = useHouseholdPantryActions();
 const router = useRouter();
 const { form: newListForm, reset: resetNewListForm, create: createShoppingList } = useNewShoppingListForm();
 const ready = ref(false);
@@ -487,6 +532,49 @@ async function openShoppingListIngredientDialog(list: ShoppingListSummary) {
 
 function setShowAllToggled() {
   state.shoppingListShowAllToggled = true;
+}
+
+function allIngredients(): ShoppingListIngredient[] {
+  return recipeIngredientSections.value.flatMap(recipeSection =>
+    recipeSection.ingredientSections.flatMap(ingSection => ingSection.ingredients),
+  );
+}
+
+function isPantryIngredient(ing: ShoppingListIngredient) {
+  return isFoodInPantry(ing.ingredient.food, currentHouseholdSlug.value);
+}
+
+const hasPantryIngredients = computed(() => allIngredients().some(isPantryIngredient));
+
+function bulkCheckPantryIngredients(value: boolean) {
+  allIngredients().filter(isPantryIngredient).forEach((ing) => {
+    ing.checked = value;
+  });
+}
+
+const pantrySavingFoodId = ref<string | null>(null);
+
+async function togglePantry(ing: ShoppingListIngredient) {
+  const food = ing.ingredient.food;
+  if (!food?.id || pantrySavingFoodId.value) {
+    return;
+  }
+
+  const addToPantry = !isPantryIngredient(ing);
+  pantrySavingFoodId.value = food.id;
+  const updated = await setInPantry({ id: food.id }, addToPantry);
+  pantrySavingFoodId.value = null;
+  if (!updated) {
+    return;
+  }
+
+  // the same food can be in more than one recipe; pantry foods start unchecked, as when the dialog opens
+  allIngredients().forEach((other) => {
+    if (other.ingredient.food?.id === updated.id) {
+      other.ingredient.food = { ...other.ingredient.food, householdsWithIngredientFood: updated.householdsWithIngredientFood };
+      other.checked = !addToPantry;
+    }
+  });
 }
 
 function bulkCheckIngredients(value = true) {
