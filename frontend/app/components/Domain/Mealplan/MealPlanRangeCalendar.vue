@@ -3,9 +3,6 @@
     <div class="d-flex align-center ga-1 mb-2">
       <span class="text-subtitle-1 font-weight-medium ps-1">{{ monthTitle }}</span>
       <v-spacer />
-      <v-btn size="small" variant="text" @click="month = startOfMonth(new Date())">
-        {{ $t("meal-plan.today") }}
-      </v-btn>
       <v-btn
         :icon="$globals.icons.chevronLeft"
         :aria-label="$t('meal-plan.previous-month')"
