@@ -1,65 +1,77 @@
 <template>
-  <div>
+  <!-- a phone stacks the days, each on one row; a larger screen puts them side by side -->
+  <div v-if="agenda" class="frame">
     <div
       v-for="week in weeksWithMeals"
       :key="planKey(week)"
-      class="week-band mb-2"
+      class="week-row"
       :class="{ 'is-past': isPast(week) }"
     >
-      <div class="week-band-label">
-        <span class="text-subtitle-2">{{ $t("meal-plan.whole-week") }}</span>
-        <span class="text-caption text-medium-emphasis">{{ $d(week.date, "short") }} - {{ $d(week.endDate!, "short") }}</span>
-      </div>
+      <span class="week-label text-caption">{{ weekLabel(week) }}</span>
+      <MealPlanMealList :plan="week" density="line" :past="isPast(week)" row />
+      <MealPlanDayActions :day="week.date" :end-date="week.endDate" :meals="week.meals" />
+    </div>
+    <div
+      v-for="day in days"
+      :key="day.date.getTime()"
+      class="agenda-day"
+      :class="dayClasses(day)"
+    >
+      <button type="button" class="date-button agenda-date" @click="calendar.openDay(day.date)">
+        <span class="weekday">{{ weekdayFormat.format(day.date) }}</span>
+        <span class="date-number">{{ day.date.getDate() }}</span>
+      </button>
+      <MealPlanMealList :plan="day" density="line" :past="isPast(day)" />
+      <MealPlanDayActions :day="day.date" :meals="day.meals" />
+    </div>
+  </div>
+
+  <div v-else class="frame columns" :style="{ '--columns': days.length }">
+    <div
+      v-for="day in days"
+      :key="`header-${day.date.getTime()}`"
+      class="cell column-header"
+      :class="dayClasses(day)"
+    >
+      <button type="button" class="date-button" @click="calendar.openDay(day.date)">
+        <span class="weekday">{{ weekdayFormat.format(day.date) }}</span>
+        <span class="date-number">{{ day.date.getDate() }}</span>
+      </button>
+      <MealPlanDayActions :day="day.date" :meals="day.meals" />
+    </div>
+
+    <!-- meals for the whole week, in one row across the days, like all-day events -->
+    <div
+      v-for="week in weeksWithMeals"
+      :key="planKey(week)"
+      class="week-row"
+      :class="{ 'is-past': isPast(week) }"
+    >
+      <span class="week-label text-caption">{{ weekLabel(week) }}</span>
       <MealPlanMealList :plan="week" density="line" :past="isPast(week)" row />
       <MealPlanDayActions :day="week.date" :end-date="week.endDate" :meals="week.meals" />
     </div>
 
-    <!-- a phone stacks the days, each on one row; a larger screen puts them side by side -->
-    <div v-if="agenda" class="agenda">
-      <div
-        v-for="day in days"
-        :key="day.date.getTime()"
-        class="agenda-day"
-        :class="{ 'is-past': isPast(day), 'is-today': isToday(day.date) }"
-      >
-        <button type="button" class="agenda-date" @click="calendar.openDay(day.date)">
-          <span class="text-caption">{{ weekdayFormat.format(day.date) }}</span>
-          <span class="date-number">{{ day.date.getDate() }}</span>
-        </button>
-        <MealPlanMealList :plan="day" density="line" :past="isPast(day)" />
-        <MealPlanDayActions :day="day.date" :meals="day.meals" />
-      </div>
-    </div>
-
-    <div v-else class="columns" :style="{ '--columns': days.length }">
-      <div
-        v-for="day in days"
-        :key="day.date.getTime()"
-        class="column"
-        :class="{ 'is-past': isPast(day), 'is-today': isToday(day.date) }"
-      >
-        <div class="column-header">
-          <button type="button" class="column-date" @click="calendar.openDay(day.date)">
-            <span class="text-caption">{{ weekdayFormat.format(day.date) }}</span>
-            <span class="date-number">{{ day.date.getDate() }}</span>
-          </button>
-          <MealPlanDayActions :day="day.date" :meals="day.meals" />
-        </div>
-        <MealPlanMealList :plan="day" density="tile" :past="isPast(day)" />
-      </div>
+    <div
+      v-for="day in days"
+      :key="`body-${day.date.getTime()}`"
+      class="cell column-body"
+      :class="dayClasses(day)"
+    >
+      <MealPlanMealList :plan="day" density="tile" :past="isPast(day)" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { isToday } from "date-fns";
+import { isSameDay, isToday } from "date-fns";
 import MealPlanDayActions from "~/components/Domain/Mealplan/MealPlanDayActions.vue";
 import MealPlanMealList from "~/components/Domain/Mealplan/MealPlanMealList.vue";
 import type { MealsByDate } from "~/composables/use-group-mealplan";
 import { isPast, useMealPlanCalendar } from "~/composables/use-mealplan-calendar";
 import { planKey } from "~/composables/use-mealplan-drag";
 
-defineProps<{
+const props = defineProps<{
   days: MealsByDate[];
   /** The weeks the days are in, each with its meals planned for the whole week */
   weeksWithMeals: MealsByDate[];
@@ -70,91 +82,67 @@ defineProps<{
 const calendar = useMealPlanCalendar();
 const i18n = useI18n();
 const weekdayFormat = computed(() => new Intl.DateTimeFormat(i18n.locale.value, { weekday: "short" }));
+
+/** "Whole week", with the dates only when the week is not exactly the days shown */
+function weekLabel(week: MealsByDate) {
+  const first = props.days[0]?.date;
+  const last = props.days.at(-1)?.date;
+  const matches = props.weeksWithMeals.length === 1 && first && last && week.endDate
+    && isSameDay(week.date, first) && isSameDay(week.endDate, last);
+  const label = i18n.t("meal-plan.whole-week");
+  return matches ? label : `${label} · ${i18n.d(week.date, "short")} - ${i18n.d(week.endDate!, "short")}`;
+}
+
+function dayClasses(day: MealsByDate) {
+  return { "is-past": isPast(day), "is-today": isToday(day.date) };
+}
 </script>
 
 <style scoped>
-.week-band {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.375rem 0.5rem;
-  border-radius: 8px;
-  background-color: rgba(var(--v-theme-primary), 0.08);
-}
-
-.week-band.is-past {
-  background-color: rgba(var(--v-theme-on-surface), 0.05);
-}
-
-.week-band-label {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  line-height: 1.2;
-}
-
-.date-number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2rem;
-  height: 2rem;
-  border-radius: 999px;
-  font-size: 1.25rem;
-  font-weight: 500;
-}
-
-.is-today .date-number {
-  background-color: rgb(var(--v-theme-primary));
-  color: rgb(var(--v-theme-on-primary));
-}
-
-.is-past .date-number,
-.is-past .text-caption {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-}
-
-/* columns: one per day, all the same width, like a calendar week */
-.columns {
-  display: grid;
-  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+.frame {
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   border-radius: 8px;
   overflow: hidden;
 }
 
-.column {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
+.columns {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+}
+
+.cell {
   min-width: 0;
-  min-height: 24rem;
   padding: 0.375rem;
 }
 
-.column + .column {
+/* a line between the days */
+.column-header + .column-header,
+.column-body + .column-body {
   border-inline-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-
-.column.is-past {
-  background-color: rgba(var(--v-theme-on-surface), 0.04);
-}
-
-.column.is-today {
-  background-color: rgba(var(--v-theme-primary), 0.05);
 }
 
 .column-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.column-date,
-.agenda-date {
+.column-body {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  min-height: 24rem;
+}
+
+.is-past {
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.date-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0.125rem 0.25rem;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -163,25 +151,64 @@ const weekdayFormat = computed(() => new Intl.DateTimeFormat(i18n.locale.value, 
   cursor: pointer;
 }
 
-.column-date {
-  align-items: flex-start;
-  padding: 0.125rem 0.25rem;
-}
-
-.column-date:hover,
-.agenda-date:hover,
-.column-date:focus-visible,
-.agenda-date:focus-visible {
+.date-button:hover,
+.date-button:focus-visible {
   background-color: rgba(var(--v-theme-on-surface), 0.06);
 }
 
-/* agenda: a row per day with the date on the left */
-.agenda {
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 8px;
-  overflow: hidden;
+.weekday {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 
+.date-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  height: 2rem;
+  margin-inline-start: -0.25rem;
+  border-radius: 999px;
+  font-size: 1.25rem;
+}
+
+.is-today .weekday {
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+}
+
+.is-today .date-number {
+  background-color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+}
+
+.is-past .date-number {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+.week-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.375rem 0.25rem 0.625rem;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background-color: rgba(var(--v-theme-primary), 0.05);
+}
+
+.week-row.is-past {
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.week-label {
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+/* agenda: a row per day with the date on the left */
 .agenda-day {
   display: flex;
   align-items: flex-start;
@@ -193,22 +220,18 @@ const weekdayFormat = computed(() => new Intl.DateTimeFormat(i18n.locale.value, 
   border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.agenda-day.is-past {
-  background-color: rgba(var(--v-theme-on-surface), 0.04);
-}
-
-.agenda-day.is-today {
-  background-color: rgba(var(--v-theme-primary), 0.05);
-}
-
 .agenda-date {
   flex-shrink: 0;
+  align-items: center;
   width: 3.5rem;
-  padding: 0.125rem 0;
+}
+
+.agenda-date .date-number {
+  margin-inline-start: 0;
 }
 
 @media (max-width: 599.98px) {
-  .week-band {
+  .week-row {
     flex-wrap: wrap;
   }
 }
