@@ -132,7 +132,8 @@ class AlchemyExporter(BaseService):
             elif isinstance(value, list):  # assume that this is a list of dictionaries
                 data[key] = [self.convert_types(item) for item in value]
             elif isinstance(value, str):
-                if self.is_uuid(value):
+                # OAuth client IDs are opaque strings.
+                if key != "client_id" and self.is_uuid(value):
                     # convert the data to the current database's native GUID type
                     data[key] = GUID.convert_value_to_guid(value, self.engine.dialect)
                 if key in self.look_for_datetime:
@@ -259,6 +260,18 @@ class AlchemyExporter(BaseService):
                         ("shopping_list_extras_id_seq", "shopping_list_extras"),
                         ("shopping_list_item_extras_id_seq", "shopping_list_item_extras"),
                     ]
+                    sequences.extend(
+                        (f"{table}_id_seq", table)
+                        for table in (
+                            "mcp_settings",
+                            "mcp_clients",
+                            "mcp_grants",
+                            "mcp_authorization_requests",
+                            "mcp_authorization_codes",
+                            "mcp_tokens",
+                        )
+                        if table in data
+                    )
 
                     sql = "\n".join(
                         [f"SELECT SETVAL('{seq}', (SELECT MAX(id) FROM {table}));" for seq, table in sequences]

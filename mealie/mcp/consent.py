@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from mcp.server.auth.provider import AuthorizationCode, AuthorizationParams, construct_redirect_uri
 from pydantic import BaseModel
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from mealie.core.dependencies import get_admin_user, get_current_user
@@ -98,12 +99,12 @@ async def consent_page(request: Request, session: Session = Depends(generate_ses
     publisher_line = (
         f"Published by {html.escape(publisher)}" if publisher else "This app registered itself and is not verified"
     )
-    # Offer every scope, ticked, even if the client asked for less: many clients never
-    # ask again for write access, so the user decides here and can change it later
+    # Show every scope and require the user to select write permissions.
     scope_items = "".join(
         f"<li>{html.escape(SCOPE_LABELS[scope])}</li>"
         if scope == REQUIRED_SCOPE
-        else f'<li><label><input type="checkbox" name="scope" value="{scope}" checked> '
+        else f'<li><label><input type="checkbox" name="scope" value="{scope}"'
+        f"{' checked' if scope.endswith(':read') else ''}> "
         f"{html.escape(SCOPE_LABELS[scope])}</label></li>"
         for scope in SCOPES
     )
@@ -168,7 +169,15 @@ async def consent_decision(request: Request, session: Session = Depends(generate
         raise HTTPException(401)
     form = await request.form()
     csrf = form.get("csrf")
-    if not isinstance(csrf, str) or not secrets.compare_digest(csrf, request.cookies.get("mealie.mcp.csrf", "")):
+    csrf_cookie = request.cookies.get("mealie.mcp.csrf", "")
+    if (
+        not isinstance(csrf, str)
+        or not csrf
+        or not csrf.isascii()
+        or not csrf_cookie
+        or not csrf_cookie.isascii()
+        or not secrets.compare_digest(csrf, csrf_cookie)
+    ):
         raise HTTPException(403, "Invalid consent form")
     request_secret = form.get("request")
     if not isinstance(request_secret, str):
@@ -306,11 +315,27 @@ def update_mcp_connection(
     grant = session.query(McpGrant).filter_by(id=grant_id, user_id=user.id).one_or_none()
     if not grant or grant.revoked_at:
         raise HTTPException(404)
-    if not set(data.scopes).issubset(SCOPES):
+    requested = set(data.scopes)
+    if not requested.issubset(SCOPES):
         raise HTTPException(400, "Unsupported MCP scope")
-    chosen = set(data.scopes) | {REQUIRED_SCOPE}
+    chosen = requested | {REQUIRED_SCOPE}
+    previous = grant.scopes_json
+    if not chosen.issubset(json.loads(previous)):
+        raise HTTPException(400, "Connect the app again to add permissions")
     scopes = [scope for scope in SCOPES if scope in chosen]
-    grant.scopes_json = json.dumps(scopes)
+    result = session.execute(
+        update(McpGrant)
+        .where(
+            McpGrant.id == grant_id,
+            McpGrant.user_id == user.id,
+            McpGrant.revoked_at.is_(None),
+            McpGrant.scopes_json == previous,
+        )
+        .values(scopes_json=json.dumps(scopes))
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        raise HTTPException(409, "Connection changed")
     session.commit()
-    logger.info("MCP grant %s scopes changed by user %s", grant.id, user.id)
-    return {"id": grant.id, "scopes": scopes}
+    logger.info("MCP grant %s scopes changed by user %s", grant_id, user.id)
+    return {"id": grant_id, "scopes": scopes}

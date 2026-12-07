@@ -7,18 +7,26 @@ import os
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 from bs4 import BeautifulSoup
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from PIL import Image
+from pytest import mark, raises
+from sqlalchemy import event
+from sqlalchemy.orm import ORMExecuteState
 
 from mealie.app import app
 from mealie.db.db_setup import session_context
-from mealie.db.models.server.mcp import McpToken
+from mealie.db.models.server.mcp import McpGrant, McpToken
 from mealie.db.models.users.users import User
+from mealie.mcp.consent import McpConnectionUpdate, update_mcp_connection
 from mealie.mcp.oauth import REFRESH_REUSE_GRACE, digest, utcnow
 from mealie.mcp.tools import TOOL_SCOPES
+from mealie.schema.user import PrivateUser
 
 RESOURCE = "http://localhost:8080/mcp"
 
@@ -74,6 +82,12 @@ def _consent_form(page: str) -> dict:
     form: dict = {item["name"]: item["value"] for item in soup.select("input[type=hidden]")}
     form["scope"] = [item["value"] for item in soup.select("input[name=scope][checked]")]
     return form
+
+
+def _png() -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (32, 24), (200, 80, 40)).save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def _tool_result(response) -> dict:
@@ -162,16 +176,15 @@ def test_native_mcp_oauth_flow_and_switch():
         assert "form-action 'self' http://127.0.0.1:5599" in csp
         assert "you will be sent to <strong>127.0.0.1:5599</strong>" in default_consent.text
         assert "registered itself and is not verified" in default_consent.text
-        # Every permission is offered and ticked, even when the client asked for nothing
+        # Read permissions start selected. Write permissions are available for opt-in.
         default_form = _consent_form(default_consent.text)
-        assert default_form["scope"] == [
-            "recipes:read",
-            "recipes:write",
-            "mealplans:read",
-            "mealplans:write",
-            "shopping:read",
-            "shopping:write",
-        ]
+        default_scopes = ["recipes:read", "mealplans:read", "shopping:read"]
+        write_scopes = ["recipes:write", "mealplans:write", "shopping:write"]
+        assert default_form["scope"] == default_scopes
+        assert [
+            item["value"]
+            for item in BeautifulSoup(default_consent.text, "html.parser").select("input[name=scope]:not([checked])")
+        ] == write_scopes
         assert "Create and change your household shopping lists" in default_consent.text
         default_denial = client.post(
             "/oauth/consent", data={**default_form, "decision": "deny"}, follow_redirects=False
@@ -218,7 +231,24 @@ def test_native_mcp_oauth_flow_and_switch():
         assert "Read recipes" in consent.text
         # The user unticks everything except reading recipes
         form = {**_consent_form(consent.text), "scope": ["recipes:read"]}
-        assert client.post("/oauth/consent", data={**form, "csrf": "wrong", "decision": "approve"}).status_code == 403
+        for csrf in ("", "é", "wrong"):
+            invalid_form = {**form, "csrf": csrf, "decision": "approve"}
+            assert client.post("/oauth/consent", data=invalid_form).status_code == 403
+        missing_csrf = {key: value for key, value in form.items() if key != "csrf"}
+        assert client.post("/oauth/consent", data={**missing_csrf, "decision": "approve"}).status_code == 403
+        session_cookie = f"mealie.access_token={client.cookies['mealie.access_token']}".encode()
+        for csrf_cookie, csrf in (
+            (b"", form["csrf"]),
+            (b"; mealie.mcp.csrf=", ""),
+            (b"; mealie.mcp.csrf=\xe9", form["csrf"]),
+        ):
+            invalid_form = {**form, "csrf": csrf, "decision": "approve"}
+            assert (
+                client.post(
+                    "/oauth/consent", data=invalid_form, headers=[(b"cookie", session_cookie + csrf_cookie)]
+                ).status_code
+                == 403
+            )
         approval = client.post("/oauth/consent", data={**form, "decision": "approve"}, follow_redirects=False)
         assert approval.status_code == 302, approval.text
         code = parse_qs(urlsplit(approval.headers["location"]).query)["code"][0]
@@ -265,20 +295,57 @@ def test_native_mcp_oauth_flow_and_switch():
         read_grant_id = read_connection["id"]
         assert read_connection["scopes"] == ["profile:read", "recipes:read"]
 
-        # Permissions edited in Mealie apply to the client's existing token straight away
+        # Connection edits can only remove existing scopes.
         connection_url = f"/api/users/mcp/connections/{read_grant_id}"
         assert client.put(connection_url, json={"scopes": ["admin"]}, headers=mealie_auth).status_code == 400
         widened = client.put(connection_url, json={"scopes": ["recipes:read", "shopping:read"]}, headers=mealie_auth)
-        assert widened.status_code == 200, widened.text
-        assert widened.json()["scopes"] == ["profile:read", "recipes:read", "shopping:read"]
-        _tool_result(_tool(client, access, "list_shopping_lists"))
+        assert widened.status_code == 400, widened.text
+        assert client.get("/api/users/mcp/connections", headers=mealie_auth).json()[0] == read_connection
+        assert _tool(client, access, "list_shopping_lists").status_code == 403
+
+        read_refresh_fields = {
+            "grant_type": "refresh_token",
+            "refresh_token": tokens.json()["refresh_token"],
+            "client_id": client_id,
+            "resource": RESOURCE,
+        }
+        expanded = client.post("/oauth/token", data={**read_refresh_fields, "scope": "shopping:read"})
+        assert expanded.status_code == 400 and expanded.json()["error"] == "invalid_scope"
+
+        downscoped = client.post("/oauth/token", data={**read_refresh_fields, "scope": "profile:read"})
+        assert downscoped.status_code == 200, downscoped.text
+        assert downscoped.json()["scope"] == "profile:read"
+        downscoped_access = downscoped.json()["access_token"]
+        _tool_result(_tool(client, downscoped_access, "get_profile"))
+        assert _tool(client, downscoped_access, "search_recipes").status_code == 403
+        assert _tool(client, downscoped_access, "list_shopping_lists").status_code == 403
+
+        replacement_fields = {**read_refresh_fields, "refresh_token": downscoped.json()["refresh_token"]}
+        expanded = client.post("/oauth/token", data={**replacement_fields, "scope": "shopping:read"})
+        assert expanded.status_code == 400 and expanded.json()["error"] == "invalid_scope"
+        renewed = client.post("/oauth/token", data=replacement_fields)
+        assert renewed.status_code == 200, renewed.text
+        assert renewed.json()["scope"] == "profile:read recipes:read"
+        renewed_access = renewed.json()["access_token"]
+        _tool_result(_tool(client, renewed_access, "search_recipes"))
+        assert _tool(client, renewed_access, "list_shopping_lists").status_code == 403
+
+        # Removing a granted scope affects existing tokens and refreshes immediately.
         narrowed = client.put(connection_url, json={"scopes": []}, headers=mealie_auth)
         assert narrowed.json()["scopes"] == ["profile:read"]
         assert _tool(client, access, "search_recipes").status_code == 403
+        assert _tool(client, renewed_access, "search_recipes").status_code == 403
+        restricted_fields = {**read_refresh_fields, "refresh_token": renewed.json()["refresh_token"]}
+        restricted = client.post("/oauth/token", data={**restricted_fields, "scope": "recipes:read"})
+        assert restricted.status_code == 400 and restricted.json()["error"] == "invalid_scope"
+        restricted = client.post("/oauth/token", data=restricted_fields)
+        assert restricted.status_code == 200, restricted.text
+        assert restricted.json()["scope"] == "profile:read"
         _tool_result(_tool(client, access, "get_profile"))
-        assert client.put(connection_url, json={"scopes": ["recipes:read"]}, headers=mealie_auth).status_code == 200
+        assert client.put(connection_url, json={"scopes": ["recipes:read"]}, headers=mealie_auth).status_code == 400
+        assert _tool(client, access, "search_recipes").status_code == 403
 
-        # A separate approval can add a write scope without changing the first grant.
+        # A separate approval can add selected write scopes without changing the first grant.
         write_auth = client.get(
             "/oauth/authorize",
             params={
@@ -299,6 +366,8 @@ def test_native_mcp_oauth_flow_and_switch():
         )
         write_consent = client.get(write_auth.headers["location"])
         write_form = _consent_form(write_consent.text)
+        assert write_form["scope"] == default_scopes
+        write_form["scope"] = default_scopes + write_scopes
         write_approval = client.post(
             "/oauth/consent", data={**write_form, "decision": "approve"}, follow_redirects=False
         )
@@ -347,6 +416,27 @@ def test_native_mcp_oauth_flow_and_switch():
         _tool_result(
             _tool(client, write_access, "update_recipe", {"slug_or_id": recipe["slug"], "name": "MCP recipe updated"})
         )
+        upload = _tool_result(_tool(client, write_access, "create_recipe_image_upload", {"slug_or_id": recipe["id"]}))
+        assert upload["method"] == "PUT" and upload["upload_url"] in upload["command"]
+        upload_path = urlsplit(upload["upload_url"]).path
+        assert client.put(upload_path, content=b"plain text").status_code == 400
+        uploaded = client.put(upload_path, content=_png())
+        assert uploaded.status_code == 200, uploaded.text
+        stored = client.get(f"/api/recipes/{uploaded.json()['slug']}", headers=mealie_auth).json()
+        assert stored["image"] == uploaded.json()["image"]
+        media = client.get(f"/api/media/recipes/{stored['id']}/images/original.webp")
+        assert media.status_code == 200
+        assert Image.open(BytesIO(media.content)).size == (32, 24)
+        assert client.put(upload_path, content=_png()).status_code == 409
+        assert client.put(upload_path + "x", content=_png()).status_code == 404
+        too_large = _tool_result(
+            _tool(client, write_access, "create_recipe_image_upload", {"slug_or_id": recipe["id"]})
+        )
+        too_large_path = urlsplit(too_large["upload_url"]).path
+        assert client.put(too_large_path, content=b"x" * (20 * 1024 * 1024 + 1)).status_code == 413
+        assert _tool(
+            client, write_access, "set_recipe_image_from_url", {"slug_or_id": recipe["id"], "image_url": " "}
+        ).json()["result"]["isError"]
         meal = _tool_result(
             _tool(
                 client,
@@ -407,6 +497,17 @@ def test_native_mcp_oauth_flow_and_switch():
         assert _tool(client, write_access, "update_recipe", {"slug_or_id": other_slug, "name": "Wrong"}).json()[
             "result"
         ]["isError"]
+        assert _tool(client, write_access, "create_recipe_image_upload", {"slug_or_id": other_slug}).json()["result"][
+            "isError"
+        ]
+        assert _tool(
+            client,
+            write_access,
+            "set_recipe_image_from_url",
+            {"slug_or_id": other_slug, "image_url": "https://example.com/image.png"},
+        ).json()["result"]["isError"]
+        other_stored = client.get(f"/api/recipes/{other_slug}", headers=other_auth).json()
+        assert other_stored["image"] is None
         other_meal = client.post(
             "/api/households/mealplans",
             json={"date": datetime.now(UTC).date().isoformat(), "entry_type": "dinner", "title": "Other dinner"},
@@ -484,6 +585,7 @@ def test_native_mcp_oauth_flow_and_switch():
         connections = client.get("/api/users/mcp/connections", headers=mealie_auth)
         assert connections.status_code == 200
         assert client.delete(f"/api/users/mcp/connections/{read_grant_id}", headers=mealie_auth).status_code == 200
+        assert client.put(connection_url, json={"scopes": []}, headers=mealie_auth).status_code == 404
         assert _tool(client, access, "get_profile").status_code == 401
         refresh_fields = {
             "grant_type": "refresh_token",
@@ -533,6 +635,49 @@ def test_native_mcp_oauth_flow_and_switch():
         assert client.put("/api/admin/mcp", json={"enabled": False}, headers=mealie_auth).status_code == 200
         assert _tool(client, write_access, "get_profile").status_code == 404
         assert client.get("/.well-known/oauth-authorization-server").status_code == 404
+
+
+@mark.parametrize("revoke", [False, True])
+def test_mcp_connection_edit_rejects_concurrent_changes(revoke: bool):
+    original = ["profile:read", "recipes:read", "shopping:read"]
+    with session_context() as session:
+        owner = session.query(User).filter_by(email="changeme@example.com").one()
+        grant = McpGrant(
+            client_id=str(uuid4()),
+            user_id=owner.id,
+            household_id=owner.household_id,
+            scopes_json=json.dumps(original),
+        )
+        session.add(grant)
+        session.flush()
+        grant_id = grant.id
+        user = PrivateUser.model_construct(id=owner.id)
+        session.commit()
+
+    expected = original if revoke else ["profile:read", "shopping:read"]
+    with session_context() as session:
+
+        @event.listens_for(session, "do_orm_execute")
+        def change_connection(state: ORMExecuteState) -> None:
+            if not state.is_update:
+                return
+            with session_context() as concurrent:
+                current = concurrent.get(McpGrant, grant_id)
+                assert current is not None
+                current.scopes_json = json.dumps(expected)
+                if revoke:
+                    current.revoked_at = utcnow()
+                concurrent.commit()
+
+        with raises(HTTPException) as exc:
+            update_mcp_connection(grant_id, McpConnectionUpdate(scopes=["recipes:read"]), user, session)
+        assert exc.value.status_code == 409
+
+    with session_context() as session:
+        current = session.get(McpGrant, grant_id)
+        assert current is not None
+        assert json.loads(current.scopes_json) == expected
+        assert (current.revoked_at is not None) == revoke
 
 
 def test_http_base_url_does_not_prevent_mealie_startup(tmp_path):
