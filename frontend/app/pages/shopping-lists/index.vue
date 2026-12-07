@@ -69,19 +69,40 @@
       </template>
     </BasePageTitle>
 
-    <v-container class="d-flex align-center justify-end px-0 pt-0 pb-4">
-      <v-checkbox
-        v-model="preferences.viewAllLists"
-        hide-details
-        :label="$t('general.show-all')"
-        class="my-0 mr-4"
-      />
-      <BaseButton
-        create
-        class="my-0"
-        @click="state.createDialog = true"
-      />
+    <v-container class="d-flex align-center justify-space-between flex-wrap ga-2 px-0 pt-0 pb-4">
+      <v-btn-toggle
+        v-model="pageMode"
+        mandatory
+        density="compact"
+        variant="outlined"
+      >
+        <v-btn value="master">
+          All Stores & Flow Map
+        </v-btn>
+        <v-btn value="lists">
+          Manage Lists
+        </v-btn>
+      </v-btn-toggle>
+      <div class="d-flex align-center">
+        <v-checkbox
+          v-model="preferences.viewAllLists"
+          hide-details
+          :label="$t('general.show-all')"
+          class="my-0 mr-4"
+        />
+        <BaseButton
+          create
+          class="my-0"
+          @click="state.createDialog = true"
+        />
+      </div>
     </v-container>
+
+    <ShoppingAllStoresPanel
+      v-if="pageMode === 'master' && shoppingListChoices.length"
+      :lists="shoppingListChoices"
+      class="mb-6"
+    />
 
     <v-container v-if="!shoppingListChoices.length">
       <BasePageTitle>
@@ -91,7 +112,7 @@
       </BasePageTitle>
     </v-container>
 
-    <section>
+    <section v-if="pageMode === 'lists'">
       <v-card
         v-for="list in shoppingListChoices"
         :key="list.id"
@@ -131,6 +152,7 @@
 
 <script setup lang="ts">
 import type { ShoppingListOut } from "~/lib/api/types/household";
+import ShoppingAllStoresPanel from "~/components/Domain/ShoppingList/ShoppingAllStoresPanel.vue";
 import { useUserApi } from "~/composables/api";
 import { useAsyncKey } from "~/composables/use-utils";
 import { useShoppingListPreferences } from "~/composables/use-users/preferences";
@@ -143,6 +165,7 @@ definePageMeta({
 const auth = useMealieAuth();
 const i18n = useI18n();
 const ready = ref(false);
+const pageMode = ref<"master" | "lists">("master");
 const userApi = useUserApi();
 const route = useRoute();
 
