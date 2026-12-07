@@ -1,204 +1,153 @@
 <template>
-  <v-container>
+  <v-container fluid class="planner-page">
     <RecipeDialogAddToShoppingList
       v-if="shoppingLists"
       v-model="shoppingListDialog"
-      :recipes="weekRecipesWithScales"
+      :recipes="rangeRecipes"
       :shopping-lists="shoppingLists"
       @list-created="addShoppingList"
     />
     <GroupMealPlanCalendarDialog v-model="calendarDialog" />
-    <!-- range navigation and page actions share one toolbar, kept apart from the plan below -->
-    <div class="d-flex flex-wrap align-center ga-2">
-      <div class="range-nav d-flex align-center ga-2">
-        <v-btn :icon="$globals.icons.chevronLeft" flat rounded="md" density="comfortable" @click="() => changeWeek(-1)" />
-        <v-menu
-          v-model="state.picker"
-          :close-on-content-click="false"
-          transition="scale-transition"
-          offset-y
-          min-width="auto"
-        >
-          <template #activator="{ props }">
-            <v-btn
-              class="range-button"
-              color="primary"
-              v-bind="props"
-            >
-              <v-icon start>
-                {{ $globals.icons.calendar }}
-              </v-icon>
-              {{ $d(visibleRange.start, "short") }} - {{ $d(visibleRange.end, "short") }}
-            </v-btn>
-          </template>
 
-          <v-card>
-            <MealPlanRangeCalendar
-              :range="visibleRange"
-              :mode="mealPlanPreferences.mode === 'days' ? 'days' : 'weeks'"
-              :first-day-of-week="firstDayOfWeek"
-              @select="selectRange"
-            />
-            <v-divider />
-
-            <template v-if="isDaysMode">
-              <v-card-text>
-                <v-number-input
-                  v-model="numberOfDaysPast"
-                  :min="0"
-                  inset
-                  :label="$t('meal-plan.numberOfDaysPast-label')"
-                  :hint="$t('meal-plan.numberOfDaysPast-hint')"
-                  persistent-hint
-                />
-              </v-card-text>
-
-              <v-card-text>
-                <v-number-input
-                  v-model="numberOfDays"
-                  :min="1"
-                  inset
-                  :label="$t('meal-plan.numberOfDays-label')"
-                  :hint="$t('meal-plan.numberOfDays-hint')"
-                  persistent-hint
-                />
-              </v-card-text>
-            </template>
-            <template v-else>
-              <v-card-text>
-                <v-number-input
-                  v-model="numberOfWeeksPast"
-                  :min="0"
-                  inset
-                  :label="$t('meal-plan.numberOfWeeksPast-label')"
-                  :hint="$t('meal-plan.numberOfWeeksPast-hint')"
-                  persistent-hint
-                />
-              </v-card-text>
-
-              <v-card-text>
-                <v-number-input
-                  v-model="numberOfWeeks"
-                  :min="1"
-                  inset
-                  :label="$t('meal-plan.numberOfWeeks-label')"
-                  :hint="$t('meal-plan.numberOfWeeks-hint')"
-                  persistent-hint
-                />
-              </v-card-text>
-            </template>
-          </v-card>
-        </v-menu>
-        <v-btn :icon="$globals.icons.chevronRight" flat rounded="md" density="comfortable" @click="() => changeWeek(1)" />
+    <div class="toolbar d-flex flex-wrap align-center ga-2 mb-3">
+      <v-btn variant="outlined" @click="goToday">
+        {{ $t("meal-plan.today") }}
+      </v-btn>
+      <div class="d-flex align-center">
+        <v-btn
+          :icon="$globals.icons.chevronLeft"
+          :aria-label="$t('general.previous')"
+          variant="text"
+          density="comfortable"
+          @click="step(-1)"
+        />
+        <v-btn
+          :icon="$globals.icons.chevronRight"
+          :aria-label="$t('general.next')"
+          variant="text"
+          density="comfortable"
+          @click="step(1)"
+        />
       </div>
+      <!-- on smaller screens the title opens the calendar in place; large screens always show it beside the plan -->
+      <v-btn
+        v-if="!sidebar"
+        class="title-button px-2"
+        variant="text"
+        :class="{ 'title-button--open': calendarOpen }"
+        :append-icon="$globals.icons.chevronDown"
+        :aria-expanded="calendarOpen"
+        @click="calendarOpen = !calendarOpen"
+      >
+        <span class="text-h6">{{ title }}</span>
+      </v-btn>
+      <span v-else class="text-h6 px-1">{{ title }}</span>
+
+      <v-spacer />
+
       <v-btn-toggle
-        :model-value="mealPlanPreferences.mode"
-        mandatory
+        :model-value="selection.view === 'days' ? undefined : selection.view"
         divided
         variant="outlined"
         color="primary"
         density="comfortable"
-        @update:model-value="setMode"
+        @update:model-value="setView"
       >
-        <v-btn value="weeks">
-          <v-badge
-            :model-value="hiddenWeekMealCount > 0"
-            :content="hiddenWeekMealCount"
-            color="primary"
-            inline
-          >
-            <span :class="{ 'me-1': hiddenWeekMealCount > 0 }">{{ $t("meal-plan.weeks") }}</span>
-          </v-badge>
-          <v-tooltip v-if="hiddenWeekMealCount > 0" activator="parent" location="bottom">
-            {{ $t("meal-plan.week-meals-hidden", hiddenWeekMealCount) }}
-          </v-tooltip>
+        <v-btn value="day">
+          {{ $t("meal-plan.day-view") }}
         </v-btn>
-        <v-btn value="days">
-          {{ $t("meal-plan.days") }}
+        <v-btn value="week">
+          {{ $t("meal-plan.week-view") }}
+        </v-btn>
+        <v-btn value="month">
+          {{ $t("meal-plan.month-view") }}
         </v-btn>
       </v-btn-toggle>
-      <BaseButtonGroup
-        class="d-flex ms-auto"
-        :buttons="[
-          edit ? {
-            icon: $globals.icons.calendar,
-            text: $t('general.view'),
-            event: 'view',
-          } : {
-            icon: $globals.icons.edit,
-            text: $t('general.edit'),
-            event: 'edit',
-          },
-          {
-            icon: $globals.icons.dotsVertical,
-            text: '',
-            event: 'three-dot',
-            children: [
-              {
-                icon: $globals.icons.cartCheck,
-                text: $t('meal-plan.add-all-to-list'),
-                event: 'add-to-list',
-                disabled: !hasRecipes,
-              },
-              {
-                icon: $globals.icons.calendar,
-                text: $t('meal-plan.calendar-feed'),
-                event: 'calendar-feed',
-              },
-              {
-                icon: $globals.icons.cog,
-                text: $t('general.settings'),
-                event: 'settings',
-              },
-            ],
-          },
-        ]"
-        @add-to-list="addAllToList"
-        @edit="router.push({ name: TABS.edit, query: route.query })"
-        @view="router.push({ name: TABS.view, query: route.query })"
-        @settings="router.push('/household/mealplan/settings')"
-        @calendar-feed="calendarDialog = true"
+      <v-btn
+        :icon="$globals.icons.cartCheck"
+        :aria-label="$t('meal-plan.add-all-to-list')"
+        :title="$t('meal-plan.add-all-to-list')"
+        :disabled="!rangeRecipes.length"
+        variant="text"
+        @click="addAllToList"
       />
-    </div>
-    <v-divider class="my-4" />
-    <div>
-      <NuxtPage
-        :mealplans="plans"
-        :actions="actions"
-      />
+      <v-menu location="bottom end">
+        <template #activator="{ props: menuProps }">
+          <v-btn v-bind="menuProps" :icon="$globals.icons.dotsVertical" :aria-label="$t('meal-plan.more-planner-actions')" variant="text" />
+        </template>
+        <v-list density="compact">
+          <v-list-item :prepend-icon="$globals.icons.calendar" @click="calendarDialog = true">
+            <v-list-item-title>{{ $t("meal-plan.calendar-feed") }}</v-list-item-title>
+          </v-list-item>
+          <v-list-item :prepend-icon="$globals.icons.cog" to="/household/mealplan/settings">
+            <v-list-item-title>{{ $t("general.settings") }}</v-list-item-title>
+          </v-list-item>
+        </v-list>
+      </v-menu>
     </div>
 
-    <v-row />
+    <v-expand-transition>
+      <v-card v-if="!sidebar && calendarOpen" variant="outlined" class="mb-3 d-flex justify-center">
+        <MealPlanRangeCalendar
+          :selection="selection"
+          :first-day-of-week="firstDayOfWeek"
+          :version="version"
+          @select="select"
+        />
+      </v-card>
+    </v-expand-transition>
+
+    <div class="planner-body">
+      <aside v-if="sidebar" class="sidebar">
+        <v-card variant="outlined">
+          <MealPlanRangeCalendar
+            :selection="selection"
+            :first-day-of-week="firstDayOfWeek"
+            :version="version"
+            @select="select"
+          />
+        </v-card>
+      </aside>
+      <div class="planner-main">
+        <NuxtPage
+          :selection="selection"
+          :first-day-of-week="firstDayOfWeek"
+          :mealplans="mealplans"
+          :actions="actions"
+          :open-day="openDay"
+        />
+      </div>
+    </div>
   </v-container>
 </template>
 
 <script setup lang="ts">
-import { addDays, addWeeks, differenceInCalendarDays, format, isSameDay, isValid, parseISO } from "date-fns";
-import MealPlanRangeCalendar from "~/components/Domain/Mealplan/MealPlanRangeCalendar.vue";
+import { format, isValid, parseISO, startOfToday } from "date-fns";
+import { useDisplay } from "vuetify";
 import GroupMealPlanCalendarDialog from "~/components/Domain/Household/GroupMealPlanCalendarDialog.vue";
+import MealPlanRangeCalendar from "~/components/Domain/Mealplan/MealPlanRangeCalendar.vue";
 import RecipeDialogAddToShoppingList from "~/components/Domain/Recipe/RecipeDialogAddToShoppingList.vue";
 import { useAddToShoppingListDialog } from "~/composables/shopping-list-page/use-add-to-shopping-list-dialog";
-import type { MealsByDate } from "~/composables/use-group-mealplan";
-import { getScaledRecipes, getWeekRange, useMealplans } from "~/composables/use-group-mealplan";
+import { getScaledRecipes, useMealplans } from "~/composables/use-group-mealplan";
 import { useHouseholdSelf } from "~/composables/use-households";
-import type { PlannerMode, PlannerSelection } from "~/composables/use-mealplan-range-calendar";
+import type { PlannerSelection, PlannerView } from "~/composables/use-mealplan-range-calendar";
+import { getLoadRange, isInRange, selectionFor, stepSelection, viewAt } from "~/composables/use-mealplan-range-calendar";
+import type { MealPlanCalendarView } from "~/composables/use-users/preferences";
 import { useUserMealPlanPreferences } from "~/composables/use-users/preferences";
 
 definePageMeta({
   middleware: ["auth"],
 });
 
-const TABS = {
-  view: "household-mealplan-planner-view",
-  edit: "household-mealplan-planner-edit",
-};
-
 const route = useRoute();
 const router = useRouter();
 const i18n = useI18n();
+const display = useDisplay();
 const { household, actions: householdActions } = useHouseholdSelf();
 const { shoppingLists, open: shoppingListDialog, addAllToList, addShoppingList } = useAddToShoppingListDialog();
 const calendarDialog = ref(false);
+const calendarOpen = ref(false);
+const sidebar = computed(() => display.lgAndUp.value);
 
 useSeoMeta({
   title: i18n.t("meal-plan.dinner-this-week"),
@@ -212,239 +161,151 @@ onMounted(() => {
   householdActions.refresh();
 });
 
-const mealPlanPreferences = useUserMealPlanPreferences();
-const isDaysMode = computed(() => mealPlanPreferences.value.mode === "days");
-const numberOfDaysPast = ref<number>(mealPlanPreferences.value.numberOfDaysPast || 0);
-const numberOfDays = ref<number>(mealPlanPreferences.value.numberOfDays || 7);
-watch(numberOfDaysPast, (val) => {
-  mealPlanPreferences.value.numberOfDaysPast = Number(val);
-});
-watch(numberOfDays, (val) => {
-  mealPlanPreferences.value.numberOfDays = Number(val);
-});
-const numberOfWeeksPast = ref<number>(mealPlanPreferences.value.numberOfWeeksPast || 0);
-const numberOfWeeks = ref<number>(mealPlanPreferences.value.numberOfWeeks || 1);
-watch(numberOfWeeksPast, (val) => {
-  mealPlanPreferences.value.numberOfWeeksPast = Number(val);
-});
-watch(numberOfWeeks, (val) => {
-  mealPlanPreferences.value.numberOfWeeks = Number(val);
-});
+const firstDayOfWeek = computed(() => household.value?.preferences?.firstDayOfWeek || 0);
+const preferences = useUserMealPlanPreferences();
 
-// Force to /view if current route is /planner
-if (route.path === "/household/mealplan/planner") {
-  router.push({
-    name: TABS.view,
-    query: route.query,
-  });
+// /planner opens the view page
+if (route.path.replace(/\/$/, "") === "/household/mealplan/planner") {
+  router.replace({ path: "/household/mealplan/planner/view", query: route.query });
 }
 
-const edit = computed(() => {
-  return route.path.startsWith("/household/mealplan/planner/edit");
-});
-
-function safeParseISO(date: string, fallback: Date | undefined = undefined) {
-  try {
-    const parsed = parseISO(date);
-    return isValid(parsed) ? parsed : fallback;
-  }
-  catch {
-    return fallback;
-  }
+function parseDate(value: unknown): Date | undefined {
+  if (typeof value !== "string") return undefined;
+  const parsed = parseISO(value);
+  return isValid(parsed) ? parsed : undefined;
 }
 
-// In weeks mode these are a day in the first and last week of the default range; `visibleRange` rounds them out to whole weeks
-function defaultStartDate() {
-  return isDaysMode.value
-    ? addDays(new Date(), -numberOfDaysPast.value)
-    : addWeeks(new Date(), -numberOfWeeksPast.value);
-}
-
-function defaultEndDate() {
-  return isDaysMode.value
-    ? addDays(new Date(), numberOfDays.value - 1)
-    : addWeeks(new Date(), numberOfWeeks.value - 1);
-}
-
-// Initialize dates from query parameters or defaults
-const initialStartDate = safeParseISO(route.query.start as string, defaultStartDate());
-const initialEndDate = safeParseISO(route.query.end as string, defaultEndDate());
-
-const state = ref({
-  range: [initialStartDate, initialEndDate] as [Date, Date],
-  start: initialStartDate,
-  picker: false,
-  end: initialEndDate,
-});
-
-const firstDayOfWeek = computed(() => {
-  return household.value?.preferences?.firstDayOfWeek || 0;
-});
-
-function changeWeek(step: number) {
-  const { start, end } = visibleRange.value;
-  const stepSize = differenceInCalendarDays(end, start) + 1;
-  state.value.range = [
-    addDays(start, step * stepSize),
-    addDays(end, step * stepSize),
-  ];
-}
-
-/** The mode toggle starts the new mode on its default range. */
-function setMode(mode: PlannerMode) {
-  if (mode === mealPlanPreferences.value.mode) return;
-  mealPlanPreferences.value.mode = mode;
-  state.value.range = [defaultStartDate(), defaultEndDate()];
-}
-
-/** A selection in the range calendar sets the mode and the range together, without the default range of the mode. */
-function selectRange(selection: PlannerSelection) {
-  mealPlanPreferences.value.mode = selection.mode;
-  state.value.range = [selection.range.start, selection.range.end];
-  state.value.picker = false;
-}
-
-// In weeks mode the planner shows whole weeks, so the selected range is rounded out to the weeks it touches
-const visibleRange = computed(() => {
-  const sorted = [...state.value.range].sort((a, b) => a.getTime() - b.getTime());
-
-  const start = sorted[0] ?? defaultStartDate();
-  const end = sorted[sorted.length - 1] ?? defaultEndDate();
-
-  if (isDaysMode.value) {
-    return { start, end };
-  }
-
-  return {
-    start: getWeekRange(start, firstDayOfWeek.value).start,
-    end: getWeekRange(end, firstDayOfWeek.value).end,
-  };
-});
-
-// Once a range is fully picked, show the whole weeks in the picker too. A half-picked range (one date)
-// is left alone, so the picker can still take the second click.
-watch(visibleRange, ({ start, end }) => {
-  if (isDaysMode.value) return;
-
-  const [first, last] = state.value.range;
-  if (state.value.range.length === 2 && !(first && last && isSameDay(first, start) && isSameDay(last, end))) {
-    state.value.range = [start, end];
-  }
-});
-
-// Update query parameters when date range changes
-watch(visibleRange, (newRange) => {
-  // Keep current route name and params, just update the query
-  router.replace({
-    name: route.name || TABS.view,
-    params: route.params,
-    query: {
-      ...route.query,
-      start: format(newRange.start, "yyyy-MM-dd"),
-      end: format(newRange.end, "yyyy-MM-dd"),
-    },
-  });
-}, { immediate: true });
-
-const { mealplans, actions } = useMealplans(visibleRange);
-
-function filterMealByDate(date: Date) {
-  if (!mealplans.value) return [];
-  return mealplans.value.filter((meal) => {
-    // week entries aren't planned for a specific day
-    if (meal.endDate) return false;
-
-    const mealDate = parseISO(meal.date);
-    return isSameDay(mealDate, date);
-  });
-}
-
-const days = computed(() => {
-  const numDays
-    = Math.floor((visibleRange.value.end.getTime() - visibleRange.value.start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-
-  // Calculate absolute value
-  if (numDays < 0) return [];
-
-  return Array.from(Array(numDays).keys()).map(
-    (i) => {
-      const date = new Date(visibleRange.value.start.getTime());
-      date.setDate(date.getDate() + i);
-      return date;
-    },
-  );
-});
-
-const mealsByDate = computed(() => {
-  return days.value.map((day) => {
-    return { date: day, meals: filterMealByDate(day) };
-  });
-});
+const CALENDAR_VIEWS: MealPlanCalendarView[] = ["day", "week", "month"];
 
 /**
- * The visible days grouped by week, each with that week's entries, so meals can be planned for any visible week.
- * Week entries are grouped by their own dates rather than the current weeks, so they still show up (as a week
- * without days) if the household's first day of the week has changed since they were planned.
+ * The view in the URL: `view` and `date` for a day, week or month, or `start` and `end` for any range
+ * (which also keeps older links to the planner working). Without either, the last view used, on today.
  */
-const mealsByWeek = computed(() => {
-  const weeks = new Map<string, { week: MealsByDate; days: MealsByDate[] }>();
-  const getWeek = (start: Date, end: Date) => {
-    const key = format(start, "yyyy-MM-dd");
-    if (!weeks.has(key)) {
-      weeks.set(key, { week: { date: start, endDate: end, meals: [] }, days: [] });
-    }
-    return weeks.get(key)!;
-  };
+function selectionFromQuery(): PlannerSelection {
+  const view = route.query.view as PlannerView | undefined;
+  const date = parseDate(route.query.date);
+  const start = parseDate(route.query.start);
+  const end = parseDate(route.query.end);
 
-  for (const day of mealsByDate.value) {
-    const { start, end } = getWeekRange(day.date, firstDayOfWeek.value);
-    getWeek(start, end).days.push(day);
+  if (view && CALENDAR_VIEWS.includes(view as MealPlanCalendarView)) {
+    return viewAt(view as MealPlanCalendarView, date ?? new Date(), firstDayOfWeek.value);
   }
-
-  for (const meal of mealplans.value ?? []) {
-    if (meal.endDate) {
-      getWeek(parseISO(meal.date), parseISO(meal.endDate)).week.meals.push(meal);
-    }
+  if (start && end) {
+    return selectionFor(start <= end ? { start, end } : { start: end, end: start }, firstDayOfWeek.value);
   }
+  return viewAt(preferences.value.view, new Date(), firstDayOfWeek.value);
+}
 
-  return [...weeks.values()].sort((a, b) => a.week.date.getTime() - b.week.date.getTime());
+const selection = ref<PlannerSelection>(selectionFromQuery());
+
+// The household's first day of the week loads after the page; a week view moves to match it
+watch(firstDayOfWeek, () => {
+  if (selection.value.view === "week") {
+    selection.value = viewAt("week", selection.value.range.start, firstDayOfWeek.value);
+  }
 });
 
-/** Each week followed by its days, the order the planner pages lay them out in. Days mode leaves out the weeks. */
-const plans = computed(() => isDaysMode.value
-  ? mealsByDate.value
-  : mealsByWeek.value.flatMap(({ week, days }) => [week, ...days]));
+watch(selection, (current) => {
+  if (current.view !== "days") {
+    preferences.value.view = current.view;
+  }
+  const query = current.view === "days"
+    ? { start: format(current.range.start, "yyyy-MM-dd"), end: format(current.range.end, "yyyy-MM-dd") }
+    : { view: current.view, date: format(current.range.start, "yyyy-MM-dd") };
+  router.replace({ path: route.path, query });
+}, { immediate: true });
 
-const hiddenWeekMealCount = computed(() => isDaysMode.value
-  ? (mealplans.value ?? []).filter(meal => meal.endDate).length
-  : 0);
+function select(next: PlannerSelection) {
+  selection.value = next;
+  calendarOpen.value = false;
+}
 
-const allMeals = computed(() => plans.value.flatMap(({ meals }) => meals));
+function step(direction: number) {
+  selection.value = stepSelection(selection.value, direction, firstDayOfWeek.value);
+}
 
-const hasRecipes = computed(() => {
-  return allMeals.value.some(meal => meal.recipe);
+/** The current view moved to today; a range of days keeps its length and starts today. */
+function goToday() {
+  const current = selection.value;
+  if (current.view === "days") {
+    const length = current.range.end.getTime() - current.range.start.getTime();
+    const start = startOfToday();
+    selection.value = { view: "days", range: { start, end: new Date(start.getTime() + length) } };
+    return;
+  }
+  selection.value = viewAt(current.view, new Date(), firstDayOfWeek.value);
+}
+
+function setView(view: MealPlanCalendarView | undefined) {
+  if (!view) return;
+  // Stay near what is on screen: today if it is shown, otherwise the first day shown
+  const anchor = isInRange(new Date(), selection.value.range) ? new Date() : selection.value.range.start;
+  selection.value = viewAt(view, anchor, firstDayOfWeek.value);
+}
+
+function openDay(date: Date) {
+  selection.value = viewAt("day", date, firstDayOfWeek.value);
+}
+
+const title = computed(() => {
+  const { view, range } = selection.value;
+  const locale = i18n.locale.value;
+  if (view === "month") {
+    return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(range.start);
+  }
+  if (view === "day") {
+    return new Intl.DateTimeFormat(locale, { weekday: "short", month: "long", day: "numeric", year: "numeric" }).format(range.start);
+  }
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }).formatRange(range.start, range.end);
 });
 
-const weekRecipesWithScales = computed(() => {
-  return getScaledRecipes(allMeals.value);
-});
+const loadRange = computed(() => getLoadRange(selection.value, firstDayOfWeek.value));
+const { mealplans, actions } = useMealplans(loadRange);
+
+// The calendar beside the plan loads its own meal dots; this tells it when the meals change
+const version = ref(0);
+watch(mealplans, () => version.value++);
+
+/** The recipes of the selected days and their weeks, without the extra days around a month */
+const rangeRecipes = computed(() => getScaledRecipes((mealplans.value ?? []).filter((meal) => {
+  const date = parseISO(meal.date);
+  return meal.endDate || isInRange(date, selection.value.range);
+})));
 </script>
 
 <style scoped>
-/* the arrows stay beside the range on narrow screens, and a long range wraps inside its button instead */
-.range-nav {
+.planner-page {
+  max-width: 1800px;
+}
+
+.planner-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.sidebar {
+  position: sticky;
+  top: 72px;
+  flex-shrink: 0;
+  width: 320px;
+}
+
+.planner-main {
+  flex-grow: 1;
   min-width: 0;
 }
 
-.range-button {
-  flex-shrink: 1;
-  min-width: 0;
-  height: auto;
-  min-height: var(--v-btn-height);
-  padding-block: 0.25em;
+.title-button {
+  text-transform: none;
+  letter-spacing: normal;
 }
 
-.range-button :deep(.v-btn__content) {
-  white-space: normal;
+.title-button :deep(.v-btn__append) {
+  transition: transform 0.2s;
+}
+
+.title-button--open :deep(.v-btn__append) {
+  transform: rotate(180deg);
 }
 </style>
