@@ -17,13 +17,6 @@
       :actions="actions"
       @note="openNote"
     />
-    <RecipeDialogAddToShoppingList
-      v-if="shoppingLists"
-      v-model="shoppingListDialog"
-      :recipes="dayRecipes"
-      :shopping-lists="shoppingLists"
-      @list-created="addShoppingList"
-    />
 
     <MealPlanMonthGrid
       v-if="layout === 'grid'"
@@ -44,15 +37,6 @@
         <span class="text-h6" :class="{ 'text-primary': isToday(today.date), 'text-medium-emphasis': isPast(today) }">
           {{ dayTitle }}
         </span>
-        <v-spacer />
-        <v-btn
-          :icon="$globals.icons.cartCheck"
-          :aria-label="$t('meal-plan.add-day-to-list')"
-          :title="$t('meal-plan.add-day-to-list')"
-          :disabled="!dayRecipes.length"
-          variant="text"
-          @click="addAllToList"
-        />
       </div>
       <!-- looks like a search field, and opens the search for this day -->
       <button type="button" class="add-field mb-4" @click="addMeal(today.date)">
@@ -85,10 +69,7 @@ import MealPlanAddDialog from "~/components/Domain/Mealplan/MealPlanAddDialog.vu
 import MealPlanMealList from "~/components/Domain/Mealplan/MealPlanMealList.vue";
 import MealPlanMonthGrid from "~/components/Domain/Mealplan/MealPlanMonthGrid.vue";
 import MealPlanWeekColumns from "~/components/Domain/Mealplan/MealPlanWeekColumns.vue";
-import RecipeDialogAddToShoppingList from "~/components/Domain/Recipe/RecipeDialogAddToShoppingList.vue";
-import { useAddToShoppingListDialog } from "~/composables/shopping-list-page/use-add-to-shopping-list-dialog";
 import type { MealsByDate, useMealplans } from "~/composables/use-group-mealplan";
-import { getScaledRecipes } from "~/composables/use-group-mealplan";
 import { MEAL_PLAN_CALENDAR, groupMeals, isFreeSpaceClick, isPast } from "~/composables/use-mealplan-calendar";
 import { planKey, useMealPlanDrag } from "~/composables/use-mealplan-drag";
 import type { PlannerSelection } from "~/composables/use-mealplan-range-calendar";
@@ -104,7 +85,6 @@ const props = defineProps<{
 }>();
 
 const i18n = useI18n();
-const { shoppingLists, open: shoppingListDialog, addAllToList, addShoppingList } = useAddToShoppingListDialog();
 
 const layout = computed(() => getLayout(props.selection));
 const gridWeeks = computed(() => getGridWeeks(props.selection, props.firstDayOfWeek));
@@ -116,7 +96,6 @@ const planned = computed(() => groupMeals(
 ));
 const dayByKey = computed(() => new Map(planned.value.days.map(day => [format(day.date, "yyyy-MM-dd"), day])));
 const today = computed(() => planned.value.days[0]);
-const dayRecipes = computed(() => today.value ? getScaledRecipes(today.value.meals) : []);
 const dayTitle = computed(() => today.value
   ? new Intl.DateTimeFormat(i18n.locale.value, { weekday: "long", month: "long", day: "numeric" }).format(today.value.date)
   : "");
