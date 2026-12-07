@@ -242,21 +242,20 @@
           </div>
         </v-card>
       </div>
-      <div class="d-flex justify-end mb-4 mt-2">
+      <div class="d-flex flex-wrap align-center justify-end ga-2 mb-4 mt-2">
+        <v-btn
+          v-if="hasPantryIngredients"
+          class="ml-2 mr-auto"
+          size="small"
+          variant="tonal"
+          color="primary"
+          :prepend-icon="anyPantryIngredientChecked ? $globals.icons.pantry : $globals.icons.cartPlus"
+          @click="bulkCheckPantryIngredients(!anyPantryIngredientChecked)"
+        >
+          {{ anyPantryIngredientChecked ? $t("shopping-list.skip-pantry-items") : $t("shopping-list.include-pantry-items") }}
+        </v-btn>
         <BaseButtonGroup
           :buttons="[
-            ...(hasPantryIngredients ? [
-              {
-                icon: $globals.icons.pantry,
-                text: $t('shopping-list.skip-pantry-items'),
-                event: 'skip-pantry',
-              },
-              {
-                icon: $globals.icons.cartPlus,
-                text: $t('shopping-list.include-pantry-items'),
-                event: 'include-pantry',
-              },
-            ] : []),
             {
               icon: $globals.icons.checkboxMultipleBlankOutline,
               text: $t('shopping-list.uncheck-all-items'),
@@ -270,8 +269,6 @@
           ]"
           @uncheck="bulkCheckIngredients(false)"
           @check="bulkCheckIngredients(true)"
-          @skip-pantry="bulkCheckPantryIngredients(false)"
-          @include-pantry="bulkCheckPantryIngredients(true)"
         />
       </div>
     </BaseDialog>
@@ -545,6 +542,7 @@ function isPantryIngredient(ing: ShoppingListIngredient) {
 }
 
 const hasPantryIngredients = computed(() => allIngredients().some(isPantryIngredient));
+const anyPantryIngredientChecked = computed(() => allIngredients().some(ing => ing.checked && isPantryIngredient(ing)));
 
 function bulkCheckPantryIngredients(value: boolean) {
   allIngredients().filter(isPantryIngredient).forEach((ing) => {
