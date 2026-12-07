@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
-import { getReorderedDays, planKey } from "../use-mealplan-drag";
+import type { SortableEvent } from "sortablejs";
+import { describe, expect, test, vi } from "vitest";
+import { copyMeal, getReorderedDays, planKey, useMealPlanDrag } from "../use-mealplan-drag";
 import type { MealsByDate } from "~/composables/use-group-mealplan";
 import type { PlanEntryOut } from "~/lib/api/types/meal-plan";
 
@@ -40,5 +41,37 @@ describe("getReorderedDays", () => {
       { date: "2026-12-07", endDate: null, entryIds: [] },
       { date: "2026-12-07", endDate: "2026-12-13", entryIds: [1] },
     ]);
+  });
+});
+
+describe("useMealPlanDrag", () => {
+  test("saves a meal dragged off a day that is over as a copy at its drop position", async () => {
+    const original = { id: 5, date: "2026-12-07", endDate: null, entryType: "dinner" } as PlanEntryOut;
+    const days: MealsByDate[] = [
+      { date: new Date(2026, 11, 7), meals: [original] },
+      { date: new Date(2026, 11, 8), meals: [meal(3)] },
+    ];
+    const copy = vi.fn();
+    const reorder = vi.fn();
+    const actions = { copy, reorder } as unknown as Parameters<typeof useMealPlanDrag>[1];
+    const { lists, onEnd } = useMealPlanDrag(() => days, actions);
+
+    // What the drag library leaves behind for a copy: the source list as it was, a copy in the target list
+    lists[planKey(days[1]!)] = [copyMeal(original), meal(3)];
+    await onEnd({
+      from: { dataset: { index: "0" } },
+      to: { dataset: { index: "1" } },
+      item: { dataset: { mealId: "5" } },
+      pullMode: "clone",
+      oldIndex: 0,
+      newIndex: 0,
+    } as unknown as SortableEvent);
+
+    expect(reorder).not.toHaveBeenCalled();
+    expect(lists[planKey(days[0]!)]!.map(m => m.id)).toEqual([5]);
+    expect(copy).toHaveBeenCalledWith(
+      expect.objectContaining({ id: -5, date: "2026-12-08", entryType: "dinner" }),
+      { date: "2026-12-08", endDate: null, entryIds: [-5, 3] },
+    );
   });
 });
