@@ -20,6 +20,7 @@ from mealie.schema.household.group_shopping_list import (
     ShoppingListMultiPurposeLabelUpdate,
     ShoppingListOut,
     ShoppingListPagination,
+    ShoppingListPantryItemOut,
     ShoppingListRemoveRecipeParams,
     ShoppingListSave,
     ShoppingListSummary,
@@ -262,6 +263,11 @@ class ShoppingListController(BaseCrudController):
         )
 
         return updated_list
+
+    @router.get("/{item_id}/pantry", response_model=list[ShoppingListPantryItemOut])
+    def get_pantry_items(self, item_id: UUID4):
+        """Returns the foods in the household pantry that the recipes on the list need"""
+        return self.service.get_pantry_items(item_id)
 
     @router.post("/{item_id}/recipe", response_model=ShoppingListOut)
     def add_recipe_ingredients_to_list(self, item_id: UUID4, data: list[ShoppingListAddRecipeParamsBulk]):

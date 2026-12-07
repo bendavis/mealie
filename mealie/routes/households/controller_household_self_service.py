@@ -1,6 +1,7 @@
 from functools import cached_property
 
 from fastapi import Depends, HTTPException, status
+from pydantic import UUID4
 
 from mealie.routes._base.base_controllers import BaseUserController
 from mealie.routes._base.controller import controller
@@ -10,6 +11,7 @@ from mealie.schema.household import HouseholdOut, HouseholdRecipeSummary
 from mealie.schema.household.household_permissions import SetPermissions
 from mealie.schema.household.household_preferences import HouseholdPreferencesOut, HouseholdPreferencesUpdate
 from mealie.schema.household.household_statistics import HouseholdStatistics
+from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut
 from mealie.schema.response.pagination import PaginationBase, PaginationQuery
 from mealie.schema.user.user import UserOut
 from mealie.services.household_services.household_service import HouseholdService
@@ -82,3 +84,20 @@ class HouseholdSelfServiceController(BaseUserController):
     @router.get("/statistics", response_model=HouseholdStatistics)
     def get_statistics(self):
         return self.service.calculate_statistics()
+
+    @router.put("/pantry/{food_id}", response_model=IngredientFoodOut)
+    def add_food_to_pantry(self, food_id: UUID4):
+        """Marks a food as on hand for the current household"""
+        return self._set_food_on_hand(food_id, True)
+
+    @router.delete("/pantry/{food_id}", response_model=IngredientFoodOut)
+    def remove_food_from_pantry(self, food_id: UUID4):
+        """Removes the on hand mark of the current household from a food"""
+        return self._set_food_on_hand(food_id, False)
+
+    def _set_food_on_hand(self, food_id: UUID4, on_hand: bool) -> IngredientFoodOut:
+        food = self.service.set_food_on_hand(food_id, on_hand)
+        if food is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Food not found")
+
+        return food

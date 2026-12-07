@@ -10,6 +10,7 @@ from mealie.schema.household.household import HouseholdRecipeCreate, HouseholdRe
 from mealie.schema.household.household_preferences import HouseholdPreferencesCreate, HouseholdPreferencesSave
 from mealie.schema.household.household_statistics import HouseholdStatistics
 from mealie.schema.recipe.recipe import RecipeOut
+from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut
 from mealie.services._base_service import BaseService
 
 
@@ -97,3 +98,7 @@ class HouseholdService(BaseService):
             household_recipe_out = self.repos.household_recipes.create(create_data)
 
         return household_recipe_out.cast(HouseholdRecipeSummary)
+
+    def set_food_on_hand(self, food_id: UUID4, on_hand: bool) -> IngredientFoodOut | None:
+        """Adds a food to the household pantry, or removes it. Returns None if the food is not in the group."""
+        return self.repos.ingredient_foods.set_on_hand(food_id, self.household_id, on_hand)

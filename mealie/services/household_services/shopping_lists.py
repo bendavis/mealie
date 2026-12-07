@@ -23,6 +23,7 @@ from mealie.schema.household.group_shopping_list import (
     ShoppingListItemUpdateBulk,
     ShoppingListMultiPurposeLabelCreate,
     ShoppingListOut,
+    ShoppingListPantryItemOut,
     ShoppingListSave,
 )
 from mealie.schema.recipe.recipe_ingredient import (
@@ -563,6 +564,60 @@ class ShoppingListService:
         if household is None:
             return False
         return household.slug in food.households_with_ingredient_food
+
+    def _get_recipe_food_ids(self, recipe_id: UUID4) -> set[UUID4]:
+        """The foods of a recipe's ingredients, including the ingredients of its sub-recipes"""
+
+        food_ids: set[UUID4] = set()
+        seen_recipe_ids: set[UUID4] = set()
+        pending_recipe_ids: set[UUID4] = {recipe_id}
+        while pending_recipe_ids:
+            seen_recipe_ids.update(pending_recipe_ids)
+            stmt = select(RecipeIngredientModel.food_id, RecipeIngredientModel.referenced_recipe_id).where(
+                RecipeIngredientModel.recipe_id.in_(pending_recipe_ids)
+            )
+            pending_recipe_ids = set()
+            for food_id, referenced_recipe_id in self.repos.session.execute(stmt).all():
+                if food_id is not None:
+                    food_ids.add(food_id)
+                if referenced_recipe_id is not None and referenced_recipe_id not in seen_recipe_ids:
+                    pending_recipe_ids.add(referenced_recipe_id)
+
+        return food_ids
+
+    def get_pantry_items(self, list_id: UUID4) -> list[ShoppingListPantryItemOut]:
+        """
+        Returns the pantry foods that the recipes on the list need. Foods that are on the list as items are included.
+
+        A pantry food is a food that the household of the list keeps on hand.
+        A recipe is on the list if the list or one of its items has a reference to it.
+        Checked items keep their references, so the result stays the same while the user checks off items.
+        """
+
+        shopping_list = self.shopping_lists.get_one(list_id)
+        if shopping_list is None:
+            raise not_found()
+
+        pantry_food_ids = self.repos.ingredient_foods.get_on_hand_ids(shopping_list.household_id)
+        if not pantry_food_ids:
+            return []
+
+        recipe_ids: list[UUID4] = [ref.recipe_id for ref in shopping_list.recipe_references]
+        for item in shopping_list.list_items:
+            recipe_ids.extend(ref.recipe_id for ref in item.recipe_references)
+
+        recipe_ids_by_food_id: dict[UUID4, list[UUID4]] = {}
+        for recipe_id in dict.fromkeys(recipe_ids):
+            for food_id in self._get_recipe_food_ids(recipe_id) & pantry_food_ids:
+                recipe_ids_by_food_id.setdefault(food_id, []).append(recipe_id)
+
+        pantry_items: list[ShoppingListPantryItemOut] = []
+        for food_id, food_recipe_ids in recipe_ids_by_food_id.items():
+            food = self.repos.ingredient_foods.get_one(food_id)
+            if food is not None:
+                pantry_items.append(ShoppingListPantryItemOut(food=food, recipe_ids=food_recipe_ids))
+
+        return sorted(pantry_items, key=lambda pantry_item: pantry_item.food.name.lower())
 
     def add_recipe_ingredients_to_list(
         self,
