@@ -1,0 +1,350 @@
+<template>
+  <v-navigation-drawer
+    :model-value="modelValue"
+    location="right"
+    temporary
+    :width="$vuetify.display.smAndDown ? 340 : 400"
+    class="mise-ai-drawer"
+    @update:model-value="$emit('update:modelValue', $event)"
+  >
+    <div class="mise-ai-shell">
+      <header class="mise-ai-head">
+        <div class="d-flex align-center ga-2">
+          <v-icon
+            color="primary"
+            size="18"
+          >
+            mdi-sparkles
+          </v-icon>
+          <span class="font-weight-bold text-body-1">Kitchen Assistant</span>
+        </div>
+        <v-btn
+          icon
+          size="x-small"
+          variant="text"
+          aria-label="Close Kitchen Assistant"
+          @click="$emit('update:modelValue', false)"
+        >
+          <v-icon size="18">
+            mdi-close
+          </v-icon>
+        </v-btn>
+      </header>
+
+      <!-- Auto Screen Context Pill -->
+      <div class="mise-ai-context">
+        <span class="mise-ai-ctx-dot" />
+        <span class="text-truncate">On screen: {{ screenContextLabel }}</span>
+      </div>
+
+      <!-- Messages -->
+      <div
+        ref="messagesEl"
+        class="mise-ai-messages"
+      >
+        <div
+          v-if="messages.length === 0"
+          class="mise-ai-welcome"
+        >
+          <div class="font-weight-semibold mb-2">
+            How can I help in the kitchen?
+          </div>
+          <div class="d-flex flex-column ga-2">
+            <button
+              v-for="prompt in starterPrompts"
+              :key="prompt"
+              type="button"
+              class="mise-ai-starter"
+              @click="sendMessage(prompt)"
+            >
+              {{ prompt }}
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-for="(msg, i) in messages"
+          :key="i"
+          class="mise-ai-msg"
+          :class="msg.role === 'user' ? 'mise-ai-msg--user' : 'mise-ai-msg--assistant'"
+        >
+          <div class="mise-ai-msg__text">
+            {{ msg.text }}
+          </div>
+        </div>
+
+        <div
+          v-if="sending"
+          class="mise-ai-msg mise-ai-msg--assistant"
+        >
+          <span class="text-caption text-medium-emphasis">Thinking...</span>
+        </div>
+      </div>
+
+      <!-- Composer -->
+      <form
+        class="mise-ai-composer"
+        @submit.prevent="sendMessage(draft)"
+      >
+        <input
+          v-model="draft"
+          type="text"
+          class="mise-ai-input"
+          placeholder="Ask about recipes, pantry, or meal plan..."
+          :disabled="sending"
+        >
+        <v-btn
+          v-if="speechSupported"
+          icon
+          size="small"
+          :color="listening ? 'primary' : undefined"
+          variant="text"
+          aria-label="Voice input"
+          @click="toggleVoice"
+        >
+          <v-icon size="18">
+            {{ listening ? "mdi-microphone" : "mdi-microphone-outline" }}
+          </v-icon>
+        </v-btn>
+        <v-btn
+          icon
+          size="small"
+          color="primary"
+          variant="flat"
+          type="submit"
+          :disabled="!draft.trim() || sending"
+          aria-label="Send message"
+        >
+          <v-icon size="16">
+            mdi-arrow-up
+          </v-icon>
+        </v-btn>
+      </form>
+    </div>
+  </v-navigation-drawer>
+</template>
+
+<script setup lang="ts">
+import { useMiseAiApi } from "~/lib/api/user/mise-ai";
+
+interface Props {
+  modelValue: boolean;
+}
+
+defineProps<Props>();
+
+const emit = defineEmits<{
+  "update:modelValue": [val: boolean];
+}>();
+
+const route = useRoute();
+const aiApi = useMiseAiApi();
+
+const draft = ref("");
+const sending = ref(false);
+const listening = ref(false);
+const messagesEl = ref<HTMLElement | null>(null);
+const messages = ref<Array<{ role: "user" | "assistant"; text: string }>>([]);
+
+const speechSupported = computed(() => {
+  if (typeof window === "undefined") return false;
+  return "SpeechRecognition" in window || "webkitSpeechRecognition" in window;
+});
+
+const screenContext = computed(() => {
+  const recipeSlug = typeof route.params.recipeSlug === "string" ? route.params.recipeSlug : undefined;
+  const shoppingListId = typeof route.params.id === "string" && route.path.includes("shopping") ? route.params.id : undefined;
+  return {
+    routeName: String(route.name || route.path),
+    recipeSlug,
+    shoppingListId,
+  };
+});
+
+const screenContextLabel = computed(() => {
+  if (screenContext.value.recipeSlug) return `Recipe · ${screenContext.value.recipeSlug}`;
+  if (route.path.includes("mealplan")) return "Meal Planner";
+  if (route.path.includes("shopping")) return "Shopping Lists";
+  if (route.path.includes("pantry")) return "Pantry";
+  if (route.path.includes("timeline")) return "Cooking Timeline";
+  return "Recipes";
+});
+
+const starterPrompts = [
+  "What can I cook tonight with my pantry?",
+  "Smart fill my open dinners this week",
+  "Estimate grocery cost for this recipe",
+  "What ingredients am I running low on?",
+];
+
+async function sendMessage(text: string) {
+  const clean = text.trim();
+  if (!clean || sending.value) return;
+  messages.value.push({ role: "user", text: clean });
+  draft.value = "";
+  sending.value = true;
+  await nextTick();
+  scrollToBottom();
+
+  try {
+    const res = await aiApi.chat(clean, screenContext.value);
+    messages.value.push({ role: "assistant", text: res.reply });
+  }
+  catch {
+    messages.value.push({
+      role: "assistant",
+      text: "Sorry, I couldn't reach the Kitchen Assistant right now. Check your connection or AI Provider settings.",
+    });
+  }
+  finally {
+    sending.value = false;
+    await nextTick();
+    scrollToBottom();
+  }
+}
+
+function scrollToBottom() {
+  if (messagesEl.value) {
+    messagesEl.value.scrollTop = messagesEl.value.scrollHeight;
+  }
+}
+
+function toggleVoice() {
+  if (!speechSupported.value) return;
+  const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  if (!SR) return;
+  const recognition = new SR();
+  recognition.lang = "en-US";
+  recognition.interimResults = false;
+  listening.value = true;
+  recognition.onresult = (event: any) => {
+    const transcript = event.results?.[0]?.[0]?.transcript;
+    if (transcript) {
+      draft.value = transcript;
+    }
+    listening.value = false;
+  };
+  recognition.onerror = () => {
+    listening.value = false;
+  };
+  recognition.onend = () => {
+    listening.value = false;
+  };
+  recognition.start();
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+    e.preventDefault();
+    emit("update:modelValue", true);
+  }
+}
+
+onMounted(() => window.addEventListener("keydown", onKeydown));
+onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+</script>
+
+<style scoped>
+.mise-ai-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--mise-surface, #ffffff);
+}
+
+.mise-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
+}
+
+.mise-ai-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--mise-text-muted, #64748b);
+  background: var(--mise-surface-2, #f8fafc);
+  border-bottom: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
+}
+
+.mise-ai-ctx-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mise-accent, #e85d04);
+  flex-shrink: 0;
+}
+
+.mise-ai-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mise-ai-starter {
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.12));
+  background: var(--mise-surface-2, #f8fafc);
+  cursor: pointer;
+}
+
+.mise-ai-starter:hover {
+  border-color: var(--mise-accent, #e85d04);
+}
+
+.mise-ai-msg {
+  max-width: 88%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.mise-ai-msg--user {
+  align-self: flex-end;
+  background: var(--mise-accent, #e85d04);
+  color: #ffffff;
+}
+
+.mise-ai-msg--assistant {
+  align-self: flex-start;
+  background: var(--mise-surface-2, #f1f5f9);
+  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
+}
+
+.mise-ai-composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
+}
+
+.mise-ai-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.14));
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  background: var(--mise-surface-2, #f8fafc);
+  color: inherit;
+  outline: none;
+}
+
+.mise-ai-input:focus {
+  border-color: var(--mise-accent, #e85d04);
+}
+</style>
