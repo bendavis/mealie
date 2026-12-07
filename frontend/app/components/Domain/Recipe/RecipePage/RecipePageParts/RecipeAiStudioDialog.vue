@@ -1,0 +1,384 @@
+<template>
+  <v-dialog
+    :model-value="modelValue"
+    max-width="640"
+    @update:model-value="$emit('update:modelValue', $event)"
+  >
+    <v-card class="mise-ai-dialog">
+      <v-card-title class="d-flex align-center justify-space-between">
+        <div class="d-flex align-center ga-2">
+          <v-icon color="primary">
+            mdi-sparkles
+          </v-icon>
+          <span>AI Recipe Studio</span>
+        </div>
+        <v-btn
+          icon
+          size="small"
+          variant="text"
+          @click="$emit('update:modelValue', false)"
+        >
+          <v-icon>mdi-close</v-icon>
+        </v-btn>
+      </v-card-title>
+
+      <v-tabs
+        v-model="tab"
+        color="primary"
+        density="compact"
+      >
+        <v-tab value="cost">
+          Nutrition & Cost
+        </v-tab>
+        <v-tab value="twist">
+          Twist & Fork
+        </v-tab>
+        <v-tab value="organize">
+          Organize & Clean
+        </v-tab>
+        <v-tab value="photo">
+          Generate Photo
+        </v-tab>
+      </v-tabs>
+
+      <v-divider />
+
+      <v-card-text class="pa-5">
+        <!-- Tab 1: Nutrition & Cost -->
+        <div v-if="tab === 'cost'">
+          <p class="text-body-2 text-medium-emphasis mb-3">
+            Estimate per-serving macros and grocery cost for <strong>{{ recipe.name }}</strong>.
+          </p>
+          <v-btn
+            color="primary"
+            variant="flat"
+            :loading="loading"
+            prepend-icon="mdi-calculator-variant-outline"
+            @click="runCost"
+          >
+            Estimate Nutrition & Cost
+          </v-btn>
+
+          <div
+            v-if="costResult"
+            class="mise-ai-result mt-4"
+          >
+            <div class="mise-kpi-grid">
+              <div class="mise-kpi">
+                <div class="mise-kpi__label">
+                  TOTAL COST
+                </div>
+                <div class="mise-kpi__val">
+                  ${{ costResult.estimatedTotalCostUsd.toFixed(2) }}
+                </div>
+              </div>
+              <div class="mise-kpi">
+                <div class="mise-kpi__label">
+                  PER SERVING
+                </div>
+                <div class="mise-kpi__val">
+                  ${{ costResult.estimatedCostPerServingUsd.toFixed(2) }}
+                </div>
+              </div>
+              <div class="mise-kpi">
+                <div class="mise-kpi__label">
+                  CALORIES
+                </div>
+                <div class="mise-kpi__val">
+                  {{ costResult.caloriesPerServing }} kcal
+                </div>
+              </div>
+              <div class="mise-kpi">
+                <div class="mise-kpi__label">
+                  PROTEIN
+                </div>
+                <div class="mise-kpi__val">
+                  {{ costResult.proteinG }}g
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Twist & Fork -->
+        <div v-else-if="tab === 'twist'">
+          <v-text-field
+            v-model="twistPrompt"
+            label="How should we twist this recipe?"
+            placeholder="e.g., Make it spicy, add bright citrus, or make it vegetarian"
+            variant="outlined"
+            density="comfortable"
+            hide-details
+          />
+          <div class="d-flex flex-wrap ga-2 mt-3 mb-4">
+            <v-chip
+              v-for="preset in ['Add bright citrus', 'Make it spicy', 'Make it vegetarian', 'Boost protein']"
+              :key="preset"
+              size="small"
+              variant="outlined"
+              @click="twistPrompt = preset"
+            >
+              {{ preset }}
+            </v-chip>
+          </div>
+          <v-btn
+            color="primary"
+            variant="flat"
+            :loading="loading"
+            :disabled="!twistPrompt.trim()"
+            prepend-icon="mdi-source-fork"
+            @click="runTwist"
+          >
+            Preview Twist
+          </v-btn>
+
+          <div
+            v-if="twistResult"
+            class="mise-ai-result mt-4"
+          >
+            <div class="font-weight-bold mb-1">
+              {{ twistResult.suggestedTitle }}
+            </div>
+            <p class="text-body-2 text-medium-emphasis mb-2">
+              {{ twistResult.notes }}
+            </p>
+            <div
+              v-if="twistResult.addedIngredients.length"
+              class="text-caption font-weight-bold mt-2"
+            >
+              ADDED INGREDIENTS
+            </div>
+            <ul class="pl-5 text-body-2">
+              <li
+                v-for="ing in twistResult.addedIngredients"
+                :key="ing"
+              >
+                {{ ing }}
+              </li>
+            </ul>
+            <div
+              v-if="twistResult.addedSteps.length"
+              class="text-caption font-weight-bold mt-2"
+            >
+              ADDED STEPS
+            </div>
+            <ul class="pl-5 text-body-2">
+              <li
+                v-for="st in twistResult.addedSteps"
+                :key="st"
+              >
+                {{ st }}
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Tab 3: Organize & Clean -->
+        <div v-else-if="tab === 'organize'">
+          <p class="text-body-2 text-medium-emphasis mb-3">
+            Normalize ingredient units, detect step durations, and link ingredients to steps for Cook Mode.
+          </p>
+          <v-btn
+            color="primary"
+            variant="flat"
+            :loading="loading"
+            prepend-icon="mdi-auto-fix"
+            @click="runOrganize"
+          >
+            Analyze Recipe
+          </v-btn>
+
+          <div
+            v-if="organizeResult"
+            class="mise-ai-result mt-4"
+          >
+            <div class="text-caption font-weight-bold mb-2">
+              SUGGESTED FIXES ({{ organizeResult.fixes.length }}) · STEP LINKS ({{ organizeResult.stepLinks.length }})
+            </div>
+            <div
+              v-if="organizeResult.fixes.length === 0"
+              class="text-body-2 text-medium-emphasis"
+            >
+              Ingredients look clean! {{ organizeResult.stepLinks.length }} steps analyzed for Cook Mode linking.
+            </div>
+            <ul
+              v-else
+              class="pl-5 text-body-2"
+            >
+              <li
+                v-for="(fix, i) in organizeResult.fixes"
+                :key="i"
+              >
+                <code>{{ fix.original }}</code> → <strong>{{ fix.normalizedFood }}</strong> ({{ fix.reason }})
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Tab 4: Generate Photo -->
+        <div v-else-if="tab === 'photo'">
+          <p class="text-body-2 text-medium-emphasis mb-3">
+            Generate a recipe photo using your configured OpenAI provider key in Group Settings.
+          </p>
+          <v-btn-toggle
+            v-model="photoStyle"
+            mandatory
+            density="compact"
+            variant="outlined"
+            class="mb-4"
+          >
+            <v-btn value="editorial">
+              Editorial
+            </v-btn>
+            <v-btn value="moody">
+              Moody
+            </v-btn>
+            <v-btn value="daylight">
+              Daylight
+            </v-btn>
+          </v-btn-toggle>
+          <div>
+            <v-btn
+              color="primary"
+              variant="flat"
+              :loading="loading"
+              prepend-icon="mdi-image-auto-adjust"
+              @click="runPhoto"
+            >
+              Generate Photo with OpenAI
+            </v-btn>
+          </div>
+          <v-alert
+            v-if="photoMessage"
+            :type="photoError ? 'warning' : 'success'"
+            variant="tonal"
+            density="compact"
+            class="mt-4"
+          >
+            {{ photoMessage }}
+          </v-alert>
+        </div>
+      </v-card-text>
+    </v-card>
+  </v-dialog>
+</template>
+
+<script setup lang="ts">
+import {
+  useMiseAiApi,
+  type RecipeNutritionCostOut,
+  type RecipeOrganizeOut,
+  type RecipeTwistOut,
+} from "~/lib/api/user/mise-ai";
+import type { Recipe } from "~/lib/api/types/recipe";
+
+interface Props {
+  modelValue: boolean;
+  recipe: Recipe;
+}
+
+const props = defineProps<Props>();
+
+defineEmits<{
+  "update:modelValue": [val: boolean];
+}>();
+
+const aiApi = useMiseAiApi();
+const tab = ref<"cost" | "twist" | "organize" | "photo">("cost");
+const loading = ref(false);
+
+const costResult = ref<RecipeNutritionCostOut | null>(null);
+const twistPrompt = ref("");
+const twistResult = ref<RecipeTwistOut | null>(null);
+const organizeResult = ref<RecipeOrganizeOut | null>(null);
+const photoStyle = ref<"editorial" | "moody" | "daylight">("editorial");
+const photoMessage = ref("");
+const photoError = ref(false);
+
+async function runCost() {
+  if (!props.recipe.slug) return;
+  loading.value = true;
+  try {
+    costResult.value = await aiApi.computeNutritionCost(props.recipe.slug);
+  }
+  finally {
+    loading.value = false;
+  }
+}
+
+async function runTwist() {
+  if (!props.recipe.slug || !twistPrompt.value.trim()) return;
+  loading.value = true;
+  try {
+    twistResult.value = await aiApi.twistRecipe(props.recipe.slug, twistPrompt.value.trim());
+  }
+  finally {
+    loading.value = false;
+  }
+}
+
+async function runOrganize() {
+  if (!props.recipe.slug) return;
+  loading.value = true;
+  try {
+    organizeResult.value = await aiApi.organizeRecipe(props.recipe.slug);
+  }
+  finally {
+    loading.value = false;
+  }
+}
+
+async function runPhoto() {
+  if (!props.recipe.slug) return;
+  loading.value = true;
+  photoMessage.value = "";
+  photoError.value = false;
+  try {
+    const res = await aiApi.generateImage(props.recipe.slug, photoStyle.value);
+    photoMessage.value = res.imageUpdated
+      ? "Photo generated and saved! Refresh to view."
+      : "No image was returned.";
+  }
+  catch (err: any) {
+    photoError.value = true;
+    photoMessage.value = err?.data?.detail || "Configure an OpenAI API key in Group Settings → AI Providers to generate photos.";
+  }
+  finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<style scoped>
+.mise-ai-result {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
+  background: var(--mise-surface-2, #f8fafc);
+}
+
+.mise-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.mise-kpi {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--mise-surface, #ffffff);
+  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
+}
+
+.mise-kpi__label {
+  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  color: var(--mise-text-muted, #64748b);
+}
+
+.mise-kpi__val {
+  font-size: 18px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+</style>
