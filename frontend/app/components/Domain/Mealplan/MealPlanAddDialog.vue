@@ -148,6 +148,9 @@ watch(dialog, async (open) => {
   }
 });
 
+// After a meal type is picked, typing and Enter go to the search again
+watch(entryType, () => field.value?.focus());
+
 watch(() => search.data.value, () => {
   highlighted.value = search.data.value.length ? 0 : -1;
 });
