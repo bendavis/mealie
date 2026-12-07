@@ -448,6 +448,11 @@ def households_mealplans_rules_item_id(item_id):
     return f"{prefix}/households/mealplans/rules/{item_id}"
 
 
+def households_pantry_food_id(food_id):
+    """`/api/households/pantry/{food_id}`"""
+    return f"{prefix}/households/pantry/{food_id}"
+
+
 def households_recipe_actions_item_id(item_id):
     """`/api/households/recipe-actions/{item_id}`"""
     return f"{prefix}/households/recipe-actions/{item_id}"
@@ -476,6 +481,11 @@ def households_shopping_lists_item_id(item_id):
 def households_shopping_lists_item_id_label_settings(item_id):
     """`/api/households/shopping/lists/{item_id}/label-settings`"""
     return f"{prefix}/households/shopping/lists/{item_id}/label-settings"
+
+
+def households_shopping_lists_item_id_pantry(item_id):
+    """`/api/households/shopping/lists/{item_id}/pantry`"""
+    return f"{prefix}/households/shopping/lists/{item_id}/pantry"
 
 
 def households_shopping_lists_item_id_recipe(item_id):

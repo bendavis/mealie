@@ -268,3 +268,11 @@ class ShoppingListAddRecipeParamsBulk(ShoppingListAddRecipeParams):
 
 class ShoppingListRemoveRecipeParams(MealieModel):
     recipe_decrement_quantity: float = 1
+
+
+class ShoppingListPantryItemOut(MealieOutModel):
+    """A food in the household pantry that a recipe on the list needs"""
+
+    food: IngredientFoodOut
+    recipe_ids: list[UUID4] = []
+    """the recipes on the list that need this food"""
