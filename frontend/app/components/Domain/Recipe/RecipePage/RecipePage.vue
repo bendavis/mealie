@@ -59,6 +59,14 @@
           <div>
             <RecipePageIngredientEditor v-if="isEditForm" v-model="recipe" />
           </div>
+          <div v-if="!isEditMode">
+            <RecipeMiseToolbar
+              v-model:scale="scale"
+              :recipe="recipe"
+              @start-cooking="showCockpit = true"
+              @open-ai-studio="showAiStudio = true"
+            />
+          </div>
           <div>
             <RecipePageScale v-model="scale" :recipe="recipe" />
           </div>
@@ -218,6 +226,15 @@
     >
       <v-icon>{{ $globals.icons.close }}</v-icon>
     </v-btn>
+    <RecipeCookCockpit
+      v-model="showCockpit"
+      :recipe="displayedRecipe"
+      :scale="scale"
+    />
+    <RecipeAiStudioDialog
+      v-model="showAiStudio"
+      :recipe="recipe"
+    />
   </div>
 </template>
 
@@ -238,6 +255,10 @@ import RecipePageParseDialog from "./RecipePageParts/RecipeParseDialog/RecipePag
 import RecipePageScale from "./RecipePageParts/RecipePageScale.vue";
 import RecipePageInfoEditor from "./RecipePageParts/RecipePageInfoEditor.vue";
 import RecipePageComments from "./RecipePageParts/RecipePageComments.vue";
+import RecipeMiseToolbar from "./RecipePageParts/RecipeMiseToolbar.vue";
+import RecipeCookCockpit from "./RecipePageParts/RecipeCookCockpit.vue";
+import RecipeAiStudioDialog from "./RecipePageParts/RecipeAiStudioDialog.vue";
+import { useRecipeTabs } from "~/composables/use-recipe-tabs";
 import RecipePrintContainer from "~/components/Domain/Recipe/RecipePrintContainer.vue";
 import {
   clearPageState,
@@ -263,6 +284,25 @@ const display = useDisplay();
 const auth = useMealieAuth();
 const route = useRoute();
 const { isOwnGroup } = useLoggedInState();
+
+const showCockpit = ref(false);
+const showAiStudio = ref(false);
+const recipeTabs = useRecipeTabs();
+
+watch(
+  () => [recipe.value?.slug, recipe.value?.name] as const,
+  ([slug, name]) => {
+    if (!slug) return;
+    const gSlug = (route.params.groupSlug as string) || auth.user.value?.groupSlug || "home";
+    recipeTabs.openTab({
+      slug,
+      name: name || slug,
+      groupSlug: gSlug,
+      route: route.fullPath || `/g/${gSlug}/r/${slug}`,
+    });
+  },
+  { immediate: true },
+);
 
 const { household } = useHouseholdSelf();
 

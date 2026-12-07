@@ -12,20 +12,15 @@
   >
     <slot />
   </v-img>
-  <div
+  <BaseRecipePlaceholder
     v-else
-    class="icon-slot"
+    :height="height"
+    :min-height="minHeight"
+    :compact="Boolean(tiny)"
     @click="$emit('click')"
   >
-    <v-icon
-      color="primary"
-      class="icon-position"
-      :size="iconSize"
-    >
-      {{ $globals.icons.primary }}
-    </v-icon>
     <slot />
-  </div>
+  </BaseRecipePlaceholder>
 </template>
 
 <script setup lang="ts">
