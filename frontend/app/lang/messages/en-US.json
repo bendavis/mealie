@@ -424,9 +424,10 @@
     "whole-week": "Whole week",
     "more-meals": "+{count} more",
     "open-recipe": "Open Recipe",
-    "add-meal-to-day": "Add a meal on {day}",
-    "add-meal-to-week": "Add a meal for the whole week",
-    "more-planner-actions": "More planner actions"
+    "more-planner-actions": "More planner actions",
+    "search-recipes-to-add": "Search recipes to add",
+    "add-a-note": "Add a Note",
+    "add-a-meal": "Add a meal"
   },
   "migration": {
     "new-migration": "New Migration",
