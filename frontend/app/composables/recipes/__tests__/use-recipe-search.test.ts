@@ -2,6 +2,7 @@ import { effectScope, nextTick } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { useRecipeSearch } from "../use-recipe-search";
 import type { UserApi } from "~/lib/api";
+import type { RecipeOut as Recipe } from "~/lib/api/types/recipe";
 
 const scopes: ReturnType<typeof effectScope>[] = [];
 function setup(search = vi.fn().mockResolvedValue({ data: { items: [] }, error: null })) {
@@ -63,5 +64,119 @@ describe("recipe search", () => {
     expect(result.error.value).toBe("search.invalid-query");
     expect(result.data.value).toEqual([]);
     expect(result.loading.value).toBe(false);
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+
+  return { promise, resolve };
+}
+
+describe("useRecipeSearch", () => {
+  test("does not overwrite newer results when an older search finishes last", async () => {
+    const olderRequest = deferred<unknown>();
+    const newerRequest = deferred<unknown>();
+
+    const search = vi
+      .fn()
+      .mockReturnValueOnce(olderRequest.promise)
+      .mockReturnValueOnce(newerRequest.promise);
+
+    const api = {
+      recipes: { search },
+    } as unknown as UserApi;
+
+    const scope = effectScope();
+    const searchState = scope.run(() => useRecipeSearch(api))!;
+
+    try {
+      const chickenRecipe = { id: "chicken" } as unknown as Recipe;
+      const pastaRecipe = { id: "pasta" } as unknown as Recipe;
+
+      searchState.query.value = "chicken";
+      const firstSearch = searchState.trigger();
+
+      searchState.query.value = "pasta";
+      const secondSearch = searchState.trigger();
+
+      // The newer search finishes first.
+      newerRequest.resolve({
+        data: { items: [pastaRecipe] },
+        error: null,
+      });
+
+      await secondSearch;
+
+      expect(searchState.data.value).toEqual([pastaRecipe]);
+      expect(searchState.loading.value).toBe(false);
+
+      // The older search finishes afterward.
+      olderRequest.resolve({
+        data: { items: [chickenRecipe] },
+        error: null,
+      });
+
+      await firstSearch;
+
+      // The older response must not replace the newer results.
+      expect(searchState.data.value).toEqual([pastaRecipe]);
+      expect(searchState.loading.value).toBe(false);
+    }
+    finally {
+      scope.stop();
+    }
+  });
+
+  test("does not let an older failed search clear newer results", async () => {
+    const olderRequest = deferred<any>();
+    const newerRequest = deferred<any>();
+
+    const search = vi
+      .fn()
+      .mockReturnValueOnce(olderRequest.promise)
+      .mockReturnValueOnce(newerRequest.promise);
+
+    const api = {
+      recipes: { search },
+    } as unknown as UserApi;
+
+    const scope = effectScope();
+    const searchState = scope.run(() => useRecipeSearch(api))!;
+
+    try {
+      const pastaRecipe = { id: "pasta" } as unknown as Recipe;
+
+      searchState.query.value = "chicken";
+      const firstSearch = searchState.trigger();
+
+      searchState.query.value = "pasta";
+      const secondSearch = searchState.trigger();
+
+      newerRequest.resolve({
+        data: { items: [pastaRecipe] },
+        error: null,
+      });
+
+      await secondSearch;
+
+      // The older request fails after the newer request succeeds.
+      olderRequest.resolve({
+        data: null,
+        error: new Error("Older request failed"),
+      });
+
+      await firstSearch;
+
+      expect(searchState.data.value).toEqual([pastaRecipe]);
+      expect(searchState.loading.value).toBe(false);
+    }
+    finally {
+      scope.stop();
+    }
   });
 });

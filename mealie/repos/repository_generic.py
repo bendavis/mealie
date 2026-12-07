@@ -399,8 +399,8 @@ class RepositoryGeneric[Schema: MealieModel, Model: SqlAlchemyBase]:
         # Only a join can repeat a row, so a query on the model's table alone needs no DISTINCT. With a
         # join, distinct on the primary key counts the same rows as distinct on the whole row, without
         # comparing every column (long text fields included) of every matching row.
+        primary_key = inspect(self.model).primary_key
         if count_query is None:
-            primary_key = inspect(self.model).primary_key
             rows = query.order_by(None).with_only_columns(*primary_key)
             if rows.get_final_froms() != [self.model.__table__]:
                 rows = rows.distinct()
@@ -437,7 +437,8 @@ class RepositoryGeneric[Schema: MealieModel, Model: SqlAlchemyBase]:
         query = self.add_order_by_to_query(query, pagination)
 
         if limit is not None:
-            query = query.limit(limit)
+            # Databases can return tied rows in a different order for each page. The primary key makes the order unique.
+            query = query.order_by(*primary_key).limit(limit)
 
         return query.offset(offset), count, total_pages
 
