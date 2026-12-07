@@ -15,6 +15,17 @@
         </v-icon>
       </v-btn>
       <template #actions>
+        <v-btn
+          v-if="isOwnGroup"
+          variant="outlined"
+          size="small"
+          class="mr-1"
+          prepend-icon="mdi-sparkles"
+          @click="aiAssistantOpen = true"
+        >
+          <span class="d-none d-sm-inline">Ask AI</span>
+          <kbd class="mise-kbd mise-mono d-none d-lg-inline-flex ml-1">⌘J</kbd>
+        </v-btn>
         <v-menu
           v-if="isOwnGroup"
           location="bottom end"
@@ -154,6 +165,10 @@
     </v-main>
 
     <AppMobileNav :group-slug="groupSlug" />
+    <AppAiAssistant
+      v-if="isOwnGroup"
+      v-model="aiAssistantOpen"
+    />
   </v-app>
 </template>
 
@@ -172,6 +187,7 @@ const { isOwnGroup } = useLoggedInState();
 const { group } = useGroupSelf();
 
 const route = useRoute();
+const aiAssistantOpen = ref(false);
 const groupSlug = computed(() => route.params.groupSlug as string || auth.user.value?.groupSlug || "");
 
 const cookbookPreferences = useCookbookPreferences();
