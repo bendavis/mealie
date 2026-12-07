@@ -94,7 +94,7 @@ import { format } from "date-fns";
 import { useUserApi } from "~/composables/api";
 import { useStaticRoutes } from "~/composables/api/static-routes";
 import { useRecipeSearch } from "~/composables/recipes/use-recipe-search";
-import { getEntryTypeText, usePlanTypeOptions } from "~/composables/use-group-mealplan";
+import { usePlanTypeOptions } from "~/composables/use-group-mealplan";
 import type { useMealplans } from "~/composables/use-group-mealplan";
 import { alert } from "~/composables/use-toast";
 import type { PlanEntryType } from "~/lib/api/types/meal-plan";
@@ -179,7 +179,7 @@ async function add(recipe: RecipeSummary) {
       recipeId: recipe.id,
     });
     if (data) {
-      added.set(recipe.id, getEntryTypeText(entryType.value));
+      added.set(recipe.id, planTypeOptions.find(option => option.value === entryType.value)?.text ?? "");
       props.actions.refreshAll();
     }
     else {
