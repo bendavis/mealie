@@ -329,7 +329,13 @@
     "lock-recipe-edits-from-other-households-admin-note": "Site administrators can always edit or delete recipes in any household, regardless of this setting.",
     "household-recipe-preferences": "Household Recipe Preferences",
     "default-recipe-preferences-description": "These are the default settings when a new recipe is created in your household. These can be changed for individual recipes in the recipe settings menu.",
-    "household-preferences": "Household Preferences"
+    "household-preferences": "Household Preferences",
+    "pantry": "Pantry",
+    "pantry-description": "Foods you always keep on hand. When you add a recipe to a shopping list, these start unchecked, and the list shows them in a pantry check.",
+    "pantry-empty": "Your pantry is empty. Add the foods you always keep at home, like salt, pepper, or soy sauce.",
+    "add-to-pantry": "Add to Pantry",
+    "remove-from-pantry": "Remove from Pantry",
+    "search-foods-to-add": "Search for a food to add"
   },
   "meal-plan": {
     "create-a-new-meal-plan": "Create a New Meal Plan",
@@ -897,6 +903,10 @@
     "new-list-name": "List Name",
     "failed-to-create-shopping-list": "Failed to create shopping list",
     "item-checked-off": "Checked off {item}",
+    "pantry-check": "Pantry Check",
+    "pantry-check-description": "Your recipes use these pantry items. Make sure you have them, and add anything you're out of.",
+    "include-pantry-items": "Include Pantry Items",
+    "skip-pantry-items": "Skip Pantry Items",
     "changes-not-saved": "Some changes couldn't be saved. They stay on this device and will be sent again.",
     "more-options": "More options",
     "fewer-options": "Fewer options",
