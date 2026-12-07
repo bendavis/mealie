@@ -273,6 +273,7 @@ function dayClasses(day: MealsByDate) {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
+  min-height: 3.75rem;
   padding: 0.375rem 0.25rem 0.375rem 0;
 }
 

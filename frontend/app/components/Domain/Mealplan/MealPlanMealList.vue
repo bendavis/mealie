@@ -88,6 +88,11 @@ const hiddenCount = computed(() => props.limit ? meals.value.length - shownCount
   min-height: 1.75rem;
 }
 
+.meal-list--line > .meal-list-item {
+  display: flex;
+  min-width: 0;
+}
+
 .meal-list--tile {
   gap: 0.375rem;
 }
