@@ -89,7 +89,6 @@ import {
 import type { DateRange } from "~/composables/use-group-mealplan";
 import {
   type CalendarWeek,
-  type PlannerMode,
   type PlannerSelection,
   getMonthWeeks,
   isInRange,
@@ -100,9 +99,10 @@ import {
 } from "~/composables/use-mealplan-range-calendar";
 
 const props = defineProps<{
-  range: DateRange;
-  mode: PlannerMode;
+  selection: PlannerSelection;
   firstDayOfWeek: number;
+  /** Changes when the planner changes meals, so the meal dots are loaded again */
+  version?: number;
 }>();
 
 const emit = defineEmits<{
@@ -111,8 +111,8 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-const month = ref(startOfMonth(props.range.start));
-watch(() => props.range.start, (start) => {
+const month = ref(startOfMonth(props.selection.range.start));
+watch(() => props.selection.range.start, (start) => {
   month.value = startOfMonth(start);
 });
 
@@ -131,7 +131,8 @@ const mealRange = computed(() => ({
   start: weeks.value[0]!.start,
   end: addDays(weeks.value.at(-1)!.start, 6),
 }));
-const { mealplans } = useMealplans(mealRange);
+const { mealplans, actions } = useMealplans(mealRange);
+watch(() => props.version, () => actions.refreshAll());
 const daysWithMeals = computed(() => new Set(
   (mealplans.value ?? []).filter(meal => !meal.endDate).map(meal => meal.date),
 ));
@@ -153,19 +154,19 @@ const drag = ref<{ kind: Kind; anchor: Date; current: Date; pointerId: number } 
 
 function selectionFor(kind: Kind, from: Date, to: Date, extend: boolean): PlannerSelection {
   if (kind === "week") {
-    return selectWeeks(extend ? props.range.start : from, to, props.mode, props.firstDayOfWeek);
+    return selectWeeks(extend ? props.selection.range.start : from, to, props.firstDayOfWeek);
   }
   if (extend) {
-    return selectDays(props.range.start, to, props.mode, props.firstDayOfWeek);
+    return selectDays(props.selection.range.start, to, props.firstDayOfWeek);
   }
   return isSameDay(from, to)
-    ? selectDay(to, props.range, props.mode, props.firstDayOfWeek)
-    : selectDays(from, to, props.mode, props.firstDayOfWeek);
+    ? selectDay(to, props.selection, props.firstDayOfWeek)
+    : selectDays(from, to, props.firstDayOfWeek);
 }
 
 const shownRange = computed<DateRange>(() => {
   const active = drag.value;
-  if (!active) return props.range;
+  if (!active) return props.selection.range;
   if (active.kind === "week") return selectionFor("week", active.anchor, active.current, false).range;
   return orderedRange(active.anchor, active.current);
 });
@@ -238,7 +239,7 @@ function dayClasses(day: Date, column: number) {
 
 .range-grid {
   display: grid;
-  grid-template-columns: 2.25rem repeat(7, 1fr);
+  grid-template-columns: 2.25rem repeat(7, minmax(0, 1fr));
   row-gap: 2px;
   /* a drag across the days selects them instead of scrolling the page */
   touch-action: none;
