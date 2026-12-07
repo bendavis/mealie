@@ -4,13 +4,14 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+from datetime import date as Date
 from typing import Any
 from uuid import UUID
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.types import ToolAnnotations
 from PIL import UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from mealie.db.db_setup import session_context
 from mealie.db.models.users.users import User
@@ -21,12 +22,15 @@ from mealie.repos.repository_factory import AllRepositories
 from mealie.schema.household.group_shopping_list import (
     ShoppingListCreate,
     ShoppingListItemCreate,
+    ShoppingListItemOut,
+    ShoppingListItemsCollectionOut,
     ShoppingListItemUpdateBulk,
     ShoppingListOut,
 )
 from mealie.schema.household.household import HouseholdOut
 from mealie.schema.meal_plan.new_meal import PlanEntrySave, PlanEntryType
 from mealie.schema.recipe.recipe import RecipeCreate, RecipeDraft, RecipeSummary
+from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, IngredientUnitOut, RecipeIngredient
 from mealie.schema.response.pagination import PaginationQuery
 from mealie.schema.user import PrivateUser
 from mealie.services.household_services.shopping_lists import ShoppingListService
@@ -41,15 +45,17 @@ TOOL_SCOPES = {
     "update_recipe": "recipes:write",
     "create_recipe_image_upload": "recipes:write",
     "set_recipe_image_from_url": "recipes:write",
+    "list_foods": "recipes:read",
+    "list_units": "recipes:read",
+    "update_recipe_ingredients": "recipes:write",
     "list_meal_plan": "mealplans:read",
-    "add_meal_plan_entry": "mealplans:write",
-    "update_meal_plan_entry": "mealplans:write",
+    "add_meal_plan_entries": "mealplans:write",
+    "update_meal_plan_entries": "mealplans:write",
     "list_shopping_lists": "shopping:read",
     "get_shopping_list": "shopping:read",
-    "add_shopping_item": "shopping:write",
-    "update_shopping_item": "shopping:write",
-    "set_shopping_item_checked": "shopping:write",
-    "delete_shopping_item": "shopping:write",
+    "add_shopping_items": "shopping:write",
+    "update_shopping_items": "shopping:write",
+    "delete_shopping_items": "shopping:write",
     "set_all_shopping_items_checked": "shopping:write",
     "clear_checked_shopping_items": "shopping:write",
     "create_shopping_list": "shopping:write",
@@ -142,7 +148,10 @@ def search_recipes(search: str = "", page: int = 1, per_page: int = 25) -> dict:
 
 
 @mcp.tool(
-    description="Read a recipe by its slug or ID in the connected household.",
+    description=(
+        "Read a recipe by its slug or ID in the connected household. Each ingredient row has a referenceId, "
+        "which update_recipe_ingredients uses to identify the row."
+    ),
     annotations=READ,
     meta=_tool_meta("get_recipe"),
 )
@@ -280,6 +289,242 @@ async def set_recipe_image_from_url(slug_or_id: str, image_url: str) -> dict:
     return {"slug": slug, "image": image, "url": f"{public_base_url()}/g/{user.group_slug}/r/{slug}"}
 
 
+MAX_BATCH = 100
+MAX_SEARCH_TERMS = 50
+MATCHES_PER_TERM = 5
+
+
+def _uuid(value: str, field: str) -> UUID:
+    try:
+        return UUID(value)
+    except (AttributeError, TypeError, ValueError) as e:
+        raise ValueError(f"{field} is not a valid ID: {value}") from e
+
+
+def _check_batch(items: list, noun: str) -> None:
+    if not items:
+        raise ValueError(f"Provide at least one {noun}")
+    if len(items) > MAX_BATCH:
+        raise ValueError(f"Provide at most {MAX_BATCH} {noun}s in one call")
+
+
+def _unique_ids(values: list[str], field: str) -> list[UUID]:
+    ids = [_uuid(value, field) for value in values]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"Each {field} may occur only once in one call")
+    return ids
+
+
+def _food(repos: AllRepositories, food_id: str) -> IngredientFoodOut:
+    food = repos.ingredient_foods.get_one(_uuid(food_id, "food_id"))
+    if not food:
+        raise ValueError(f"Food not found: {food_id}")
+    return food
+
+
+def _unit(repos: AllRepositories, unit_id: str) -> IngredientUnitOut:
+    unit = repos.ingredient_units.get_one(_uuid(unit_id, "unit_id"))
+    if not unit:
+        raise ValueError(f"Unit not found: {unit_id}")
+    return unit
+
+
+def _normalize(value: str | None) -> str:
+    return " ".join((value or "").casefold().split())
+
+
+def _food_summary(food: IngredientFoodOut) -> dict:
+    return {
+        "id": str(food.id),
+        "name": food.name,
+        "pluralName": food.plural_name,
+        "aliases": [alias.name for alias in food.aliases],
+        "label": food.label.name if food.label else None,
+    }
+
+
+def _unit_summary(unit: IngredientUnitOut) -> dict:
+    return {
+        "id": str(unit.id),
+        "name": unit.name,
+        "pluralName": unit.plural_name,
+        "abbreviation": unit.abbreviation,
+        "pluralAbbreviation": unit.plural_abbreviation,
+        "aliases": [alias.name for alias in unit.aliases],
+    }
+
+
+def _food_names(food: IngredientFoodOut) -> list[str]:
+    return [food.name, food.plural_name or "", *(alias.name for alias in food.aliases)]
+
+
+def _unit_names(unit: IngredientUnitOut) -> list[str]:
+    return [
+        unit.name,
+        unit.plural_name or "",
+        unit.abbreviation,
+        unit.plural_abbreviation or "",
+        *(alias.name for alias in unit.aliases),
+    ]
+
+
+def _match_rank(term: str, names: list[str]) -> int | None:
+    """0 for an exact match on any name, 1 when a name contains the term or the term contains a name."""
+    normalized = [name for name in (_normalize(name) for name in names) if name]
+    if term in normalized:
+        return 0
+    if any(term in name or (len(name) > 2 and f" {name} " in f" {term} ") for name in normalized):
+        return 1
+    return None
+
+
+def _lookup(terms: list[str], records: list, names, summary) -> dict:
+    if len(terms) > MAX_SEARCH_TERMS:
+        raise ValueError(f"Provide at most {MAX_SEARCH_TERMS} search terms in one call")
+    results = []
+    for term in terms:
+        normalized = _normalize(term)
+        ranked = []
+        if normalized:
+            for record in records:
+                rank = _match_rank(normalized, names(record))
+                if rank is not None:
+                    ranked.append((rank, _normalize(record.name), record))
+        ranked.sort(key=lambda match: (match[0], match[1]))
+        results.append(
+            {
+                "search": term,
+                "matches": [{**summary(record), "exact": rank == 0} for rank, _, record in ranked[:MATCHES_PER_TERM]],
+            }
+        )
+    return {"results": results}
+
+
+@mcp.tool(
+    description=(
+        "List the foods in the connected group, with their IDs, names, plural names, and aliases. "
+        "Give `search` a list of names, e.g. every ingredient of a recipe, to look them all up in one call: "
+        "each name returns its best matches, with `exact` true when a name, plural name, or alias matches. "
+        "Leave `search` empty to page through all foods."
+    ),
+    annotations=READ,
+    meta=_tool_meta("list_foods"),
+)
+def list_foods(search: list[str] | None = None, page: int = 1, per_page: int = 50) -> dict:
+    with _context("recipes:read") as (_, repos, __):
+        if search:
+            foods = repos.ingredient_foods.page_all(PaginationQuery(page=1, per_page=-1, order_by="name")).items
+            return _lookup(search, foods, _food_names, _food_summary)
+        q = _page(page, per_page)
+        q.order_by = "name"
+        found = repos.ingredient_foods.page_all(q)
+        return {"page": found.page, "total": found.total, "items": [_food_summary(food) for food in found.items]}
+
+
+@mcp.tool(
+    description=(
+        "List the units in the connected group, with their IDs, names, abbreviations, and aliases. "
+        "Give `search` a list of units as they appear in recipes, e.g. ['tbsp', 'cups', 'g'], to look them all up "
+        "in one call: each returns its best matches, with `exact` true when a name, abbreviation, or alias matches. "
+        "Leave `search` empty to page through all units."
+    ),
+    annotations=READ,
+    meta=_tool_meta("list_units"),
+)
+def list_units(search: list[str] | None = None, page: int = 1, per_page: int = 50) -> dict:
+    with _context("recipes:read") as (_, repos, __):
+        if search:
+            units = repos.ingredient_units.page_all(PaginationQuery(page=1, per_page=-1, order_by="name")).items
+            return _lookup(search, units, _unit_names, _unit_summary)
+        q = _page(page, per_page)
+        q.order_by = "name"
+        found = repos.ingredient_units.page_all(q)
+        return {"page": found.page, "total": found.total, "items": [_unit_summary(unit) for unit in found.items]}
+
+
+class IngredientChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reference_id: str = Field(description="The ingredient row's referenceId from get_recipe.")
+    quantity: float | None = Field(None, ge=0, description="The amount. Use 0 for no amount.")
+    unit_id: str | None = Field(None, description="A unit ID from list_units. An empty string removes the unit.")
+    food_id: str | None = Field(None, description="A food ID from list_foods. An empty string removes the food.")
+    note: str | None = Field(None, description="Text after the food, e.g. 'finely chopped'. An empty string clears it.")
+
+
+def _ingredient_text(row: dict) -> str | None:
+    # An unparsed row keeps its whole text in the note. The display of such a row can show the
+    # quantity twice, so use the note, as the recipe parser in the UI does.
+    if not row.get("food") and not row.get("unit"):
+        return row.get("note") or row.get("display") or None
+    return row.get("display") or None
+
+
+def _ingredient_summary(row: RecipeIngredient) -> dict:
+    return {
+        "referenceId": str(row.reference_id),
+        "display": row.display,
+        "originalText": row.original_text,
+        "quantity": row.quantity,
+        "unit": row.unit.name if row.unit else None,
+        "food": row.food.name if row.food else None,
+        "note": row.note,
+    }
+
+
+@mcp.tool(
+    description=(
+        "Set the quantity, unit, food, and note of ingredient rows on a recipe, where the connected user may edit it. "
+        "Identify each row by the referenceId that get_recipe returns. Leave a field out to keep its value. "
+        "Look up food and unit IDs with list_foods and list_units. The rows keep their position, section title, "
+        "and links to cooking steps. A row without original text keeps its text from before the change as "
+        "its original text. The call changes all rows or, if one row is not valid, none."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("update_recipe_ingredients"),
+)
+def update_recipe_ingredients(slug_or_id: str, ingredients: list[IngredientChange]) -> dict:
+    _check_batch(ingredients, "ingredient")
+    reference_ids = _unique_ids([change.reference_id for change in ingredients], "reference_id")
+    with _context("recipes:write") as (user, repos, household):
+        service = RecipeService(repos, user, household, get_locale_provider("en-US"))
+        existing = service.get_one(slug_or_id)
+        if not repos.recipes.get_one(existing.id, "id"):
+            raise ValueError("Recipe not found in this household")
+        if not service.can_update([existing.slug]):
+            raise PermissionError("You do not have permission to edit this recipe")
+
+        data = existing.model_dump()
+        rows = {UUID(str(row["reference_id"])): row for row in data["recipe_ingredient"]}
+        for reference_id, change in zip(reference_ids, ingredients, strict=True):
+            row = rows.get(reference_id)
+            if row is None:
+                raise ValueError(f"Ingredient not found on this recipe: {change.reference_id}")
+            if change.quantity is None and change.unit_id is None and change.food_id is None and change.note is None:
+                raise ValueError(f"Provide a change for ingredient {change.reference_id}")
+            if not row.get("original_text"):
+                row["original_text"] = _ingredient_text(row)
+            if change.quantity is not None:
+                row["quantity"] = change.quantity
+            if change.unit_id is not None:
+                row["unit"] = _unit(repos, change.unit_id).model_dump() if change.unit_id else None
+            if change.food_id is not None:
+                row["food"] = _food(repos, change.food_id).model_dump() if change.food_id else None
+            if change.note is not None:
+                row["note"] = change.note
+            row["display"] = ""
+
+        updated = service.update_one(existing.slug, RecipeDraft.model_validate(data))
+        logger.info("MCP update_recipe_ingredients by user %s", user.id)
+        changed = set(reference_ids)
+        return {
+            "slug": updated.slug,
+            "ingredients": [
+                _ingredient_summary(row) for row in updated.recipe_ingredient if row.reference_id in changed
+            ],
+        }
+
+
 @mcp.tool(
     description="List meal plan entries for the connected household.",
     annotations=READ,
@@ -301,57 +546,105 @@ def list_meal_plan(
         return {"page": found.page, "total": found.total, "items": [_summary(item) for item in found.items]}
 
 
+class MealPlanEntryAdd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: Date
+    title: str = Field("", description="A note or a meal without a recipe. Optional when recipe_id is set.")
+    recipe_id: str | None = Field(None, description="A recipe ID from search_recipes.")
+    entry_type: PlanEntryType = PlanEntryType.dinner
+
+
+class MealPlanEntryChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entry_id: int
+    date: Date | None = None
+    title: str | None = None
+    recipe_id: str | None = Field(None, description="A recipe ID from search_recipes. An empty string removes it.")
+    entry_type: PlanEntryType | None = None
+
+
+def _meal_summary(item: Any) -> dict:
+    return {
+        "id": item.id,
+        "date": item.date.isoformat(),
+        "entryType": item.entry_type.value,
+        "title": item.title,
+        "recipeId": str(item.recipe_id) if item.recipe_id else None,
+        "recipeName": item.recipe.name if getattr(item, "recipe", None) else None,
+    }
+
+
+def _recipe_id(repos: AllRepositories, recipe_id: str) -> UUID:
+    recipe_uuid = _uuid(recipe_id, "recipe_id")
+    if not repos.recipes.get_one(recipe_uuid, "id"):
+        raise ValueError(f"Recipe not found in this household: {recipe_id}")
+    return recipe_uuid
+
+
 @mcp.tool(
-    description="Add a meal plan entry for the connected household.",
+    description=(
+        "Add one or more meal plan entries for the connected household in one call, "
+        "e.g. a whole week of dinners. The call adds all entries or, if one entry is not valid, none."
+    ),
     annotations=WRITE,
-    meta=_tool_meta("add_meal_plan_entry"),
+    meta=_tool_meta("add_meal_plan_entries"),
 )
-def add_meal_plan_entry(
-    date: date, title: str = "", recipe_id: str | None = None, entry_type: PlanEntryType = PlanEntryType.dinner
-) -> dict:
-    if not title and not recipe_id:
-        raise ValueError("Provide a title or recipe_id")
+def add_meal_plan_entries(entries: list[MealPlanEntryAdd]) -> dict:
+    _check_batch(entries, "entry")
     with _context("mealplans:write") as (user, repos, _):
-        recipe_uuid = UUID(recipe_id) if recipe_id else None
-        if recipe_uuid and not repos.recipes.get_one(recipe_uuid, "id"):
-            raise ValueError("Recipe not found in this household")
-        item = repos.meals.create(
-            PlanEntrySave(
-                date=date,
-                title=title,
-                recipe_id=recipe_uuid,
-                entry_type=entry_type,
-                group_id=user.group_id,
-                user_id=user.id,
+        new_entries = []
+        for entry in entries:
+            if not entry.title.strip() and not entry.recipe_id:
+                raise ValueError("Each entry needs a title or a recipe_id")
+            new_entries.append(
+                PlanEntrySave(
+                    date=entry.date,
+                    title=entry.title.strip(),
+                    recipe_id=_recipe_id(repos, entry.recipe_id) if entry.recipe_id else None,
+                    entry_type=entry.entry_type,
+                    group_id=user.group_id,
+                    user_id=user.id,
+                )
             )
-        )
-        logger.info("MCP add_meal_plan_entry by user %s", user.id)
-        return _summary(item)
+        created = repos.meals.create_many(new_entries)
+        logger.info("MCP add_meal_plan_entries by user %s (%d entries)", user.id, len(created))
+        return {"created": [_meal_summary(item) for item in created]}
 
 
 @mcp.tool(
-    description="Change the title, date, or meal type of a household meal plan entry.",
+    description=(
+        "Change the date, title, recipe, or meal type of one or more household meal plan entries in one call. "
+        "Leave a field out to keep its value. The call checks all entries before it changes any."
+    ),
     annotations=UPDATE,
-    meta=_tool_meta("update_meal_plan_entry"),
+    meta=_tool_meta("update_meal_plan_entries"),
 )
-def update_meal_plan_entry(
-    entry_id: int, date: date | None = None, title: str | None = None, entry_type: PlanEntryType | None = None
-) -> dict:
+def update_meal_plan_entries(entries: list[MealPlanEntryChange]) -> dict:
+    _check_batch(entries, "entry")
+    if len({entry.entry_id for entry in entries}) != len(entries):
+        raise ValueError("Each entry_id may occur only once in one call")
     with _context("mealplans:write") as (user, repos, __):
-        if not repos.meals.get_one(entry_id):
-            raise ValueError("Meal plan entry not found")
-        changes: dict[str, object] = {}
-        if date is not None:
-            changes["date"] = date
-        if title is not None:
-            changes["title"] = title
-        if entry_type is not None:
-            changes["entry_type"] = entry_type
-        if not changes:
-            raise ValueError("Provide a change")
-        result = repos.meals.patch(entry_id, changes)
-        logger.info("MCP update_meal_plan_entry by user %s", user.id)
-        return _summary(result)
+        planned: list[tuple[int, dict[str, object]]] = []
+        for entry in entries:
+            if not repos.meals.get_one(entry.entry_id):
+                raise ValueError(f"Meal plan entry not found: {entry.entry_id}")
+            changes: dict[str, object] = {}
+            if entry.date is not None:
+                changes["date"] = entry.date
+            if entry.title is not None:
+                changes["title"] = entry.title
+            if entry.recipe_id is not None:
+                changes["recipe_id"] = _recipe_id(repos, entry.recipe_id) if entry.recipe_id else None
+            if entry.entry_type is not None:
+                changes["entry_type"] = entry.entry_type
+            if not changes:
+                raise ValueError(f"Provide a change for entry {entry.entry_id}")
+            planned.append((entry.entry_id, changes))
+        updated = [repos.meals.patch(entry_id, changes) for entry_id, changes in planned]
+        logger.info("MCP update_meal_plan_entries by user %s (%d entries)", user.id, len(updated))
+        return {"updated": [_meal_summary(item) for item in updated]}
 
 
 @mcp.tool(
@@ -370,72 +663,130 @@ def list_shopping_lists(page: int = 1, per_page: int = 25) -> dict:
 )
 def get_shopping_list(list_id: str) -> dict:
     with _context("shopping:read") as (_, repos, __):
-        item = repos.group_shopping_lists.get_one(UUID(list_id))
-        if not item:
-            raise ValueError("Shopping list not found")
-        return _summary(item)
+        return _summary(_shopping_list(repos, list_id))
+
+
+class ShoppingItemAdd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field("", description="The item text, e.g. 'Milk'. Optional when food_id is set.")
+    quantity: float = Field(1, gt=0)
+    food_id: str | None = Field(None, description="A food ID from list_foods.")
+    unit_id: str | None = Field(None, description="A unit ID from list_units.")
+
+
+class ShoppingItemChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str
+    note: str | None = None
+    quantity: float | None = Field(None, gt=0)
+    checked: bool | None = None
+    food_id: str | None = Field(None, description="A food ID from list_foods. An empty string removes the food.")
+    unit_id: str | None = Field(None, description="A unit ID from list_units. An empty string removes the unit.")
+
+
+def _shopping_item(item: ShoppingListItemOut) -> dict:
+    return {
+        "id": str(item.id),
+        "display": item.display,
+        "note": item.note,
+        "quantity": item.quantity,
+        "checked": item.checked,
+        "foodId": str(item.food_id) if item.food_id else None,
+        "unitId": str(item.unit_id) if item.unit_id else None,
+    }
+
+
+def _shopping_changes(result: ShoppingListItemsCollectionOut) -> dict:
+    return {
+        "created": [_shopping_item(item) for item in result.created_items],
+        "updated": [_shopping_item(item) for item in result.updated_items],
+        "deleted": [str(item.id) for item in result.deleted_items],
+    }
 
 
 @mcp.tool(
-    description="Add an item to a household shopping list.", annotations=WRITE, meta=_tool_meta("add_shopping_item")
+    description=(
+        "Add one or more items to a household shopping list in one call. An item that matches an unchecked item "
+        "already on the list, or another item in the same call, is merged into it and the quantities are added. "
+        "The call adds all items or, if one item is not valid, none."
+    ),
+    annotations=WRITE,
+    meta=_tool_meta("add_shopping_items"),
 )
-def add_shopping_item(list_id: str, note: str, quantity: float = 1) -> dict:
+def add_shopping_items(list_id: str, items: list[ShoppingItemAdd]) -> dict:
+    _check_batch(items, "item")
     with _context("shopping:write") as (user, repos, __):
-        list_uuid = UUID(list_id)
-        if not repos.group_shopping_lists.get_one(list_uuid):
-            raise ValueError("Shopping list not found")
-        if not note.strip() or quantity <= 0:
-            raise ValueError("Provide an item name and positive quantity")
-        result = ShoppingListService(repos).bulk_create_items(
-            [ShoppingListItemCreate(shopping_list_id=list_uuid, note=note.strip(), quantity=quantity)]
-        )
-        logger.info("MCP add_shopping_item by user %s", user.id)
-        return result.model_dump(mode="json", by_alias=True)
+        list_uuid = _shopping_list(repos, list_id).id
+        creates = []
+        for item in items:
+            food = _food(repos, item.food_id) if item.food_id else None
+            unit = _unit(repos, item.unit_id) if item.unit_id else None
+            if not item.note.strip() and not food:
+                raise ValueError("Each item needs a note or a food_id")
+            creates.append(
+                ShoppingListItemCreate(
+                    shopping_list_id=list_uuid,
+                    note=item.note.strip(),
+                    quantity=item.quantity,
+                    food_id=food.id if food else None,
+                    food=food,
+                    unit_id=unit.id if unit else None,
+                    unit=unit,
+                )
+            )
+        result = ShoppingListService(repos).bulk_create_items(creates)
+        logger.info("MCP add_shopping_items by user %s (%d items)", user.id, len(creates))
+        return _shopping_changes(result)
 
 
-def _update_item(
-    item_id: str, note: str | None = None, quantity: float | None = None, checked: bool | None = None
-) -> dict:
+@mcp.tool(
+    description=(
+        "Change one or more household shopping list items in one call: check or uncheck them, or change the "
+        "note, quantity, food, or unit. Leave a field out to keep its value. "
+        "The call changes all items or, if one item is not valid, none."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("update_shopping_items"),
+)
+def update_shopping_items(items: list[ShoppingItemChange]) -> dict:
+    _check_batch(items, "item")
+    item_ids = _unique_ids([change.item_id for change in items], "item_id")
     with _context("shopping:write") as (user, repos, __):
-        item = repos.group_shopping_list_item.get_one(UUID(item_id))
-        if not item:
-            raise ValueError("Shopping item not found")
-        if quantity is not None and quantity <= 0:
-            raise ValueError("Quantity must be positive")
-        changes = item.model_dump(mode="python")
-        if note is not None:
-            changes["note"] = note
-        if quantity is not None:
-            changes["quantity"] = quantity
-        if checked is not None:
-            changes["checked"] = checked
-        result = ShoppingListService(repos).bulk_update_items([ShoppingListItemUpdateBulk.model_validate(changes)])
-        logger.info("MCP update_shopping_item by user %s", user.id)
-        return result.model_dump(mode="json", by_alias=True)
-
-
-@mcp.tool(
-    description="Edit an item on a household shopping list.",
-    annotations=UPDATE,
-    meta=_tool_meta("update_shopping_item"),
-)
-def update_shopping_item(item_id: str, note: str | None = None, quantity: float | None = None) -> dict:
-    if note is None and quantity is None:
-        raise ValueError("Provide a note or quantity")
-    return _update_item(item_id, note=note, quantity=quantity)
-
-
-@mcp.tool(
-    description="Check or uncheck an item on a household shopping list.",
-    annotations=UPDATE,
-    meta=_tool_meta("set_shopping_item_checked"),
-)
-def set_shopping_item_checked(item_id: str, checked: bool) -> dict:
-    return _update_item(item_id, checked=checked)
+        updates = []
+        for item_id, change in zip(item_ids, items, strict=True):
+            item = repos.group_shopping_list_item.get_one(item_id)
+            if not item:
+                raise ValueError(f"Shopping item not found: {change.item_id}")
+            data = item.model_dump(mode="python")
+            if change.checked is not None:
+                data["checked"] = change.checked
+            if change.note is not None:
+                data["note"] = change.note
+            if change.quantity is not None:
+                data["quantity"] = change.quantity
+            if change.food_id is not None:
+                food = _food(repos, change.food_id) if change.food_id else None
+                data["food_id"], data["food"] = (food.id, food) if food else (None, None)
+            if change.unit_id is not None:
+                unit = _unit(repos, change.unit_id) if change.unit_id else None
+                data["unit_id"], data["unit"] = (unit.id, unit) if unit else (None, None)
+            if all(
+                value is None
+                for value in (change.checked, change.note, change.quantity, change.food_id, change.unit_id)
+            ):
+                raise ValueError(f"Provide a change for item {change.item_id}")
+            if any(value is not None for value in (change.note, change.quantity, change.food_id, change.unit_id)):
+                data["display"] = ""
+            updates.append(ShoppingListItemUpdateBulk.model_validate(data))
+        result = ShoppingListService(repos).bulk_update_items(updates)
+        logger.info("MCP update_shopping_items by user %s (%d items)", user.id, len(updates))
+        return _shopping_changes(result)
 
 
 def _shopping_list(repos: AllRepositories, list_id: str) -> ShoppingListOut:
-    found = repos.group_shopping_lists.get_one(UUID(list_id))
+    found = repos.group_shopping_lists.get_one(_uuid(list_id, "list_id"))
     if not found:
         raise ValueError("Shopping list not found")
     return found
@@ -448,17 +799,23 @@ def _list_name(name: str) -> str:
 
 
 @mcp.tool(
-    description="Remove an item from a household shopping list.",
+    description=(
+        "Remove one or more items from household shopping lists in one call. "
+        "The call removes all items or, if one item is not found, none."
+    ),
     annotations=UPDATE,
-    meta=_tool_meta("delete_shopping_item"),
+    meta=_tool_meta("delete_shopping_items"),
 )
-def delete_shopping_item(item_id: str) -> dict:
+def delete_shopping_items(item_ids: list[str]) -> dict:
+    _check_batch(item_ids, "item")
+    ids = _unique_ids(item_ids, "item_id")
     with _context("shopping:write") as (user, repos, __):
-        if not repos.group_shopping_list_item.get_one(UUID(item_id)):
-            raise ValueError("Shopping item not found")
-        result = ShoppingListService(repos).bulk_delete_items([UUID(item_id)])
-        logger.info("MCP delete_shopping_item by user %s", user.id)
-        return result.model_dump(mode="json", by_alias=True)
+        for item_id, raw in zip(ids, item_ids, strict=True):
+            if not repos.group_shopping_list_item.get_one(item_id):
+                raise ValueError(f"Shopping item not found: {raw}")
+        result = ShoppingListService(repos).bulk_delete_items(ids)
+        logger.info("MCP delete_shopping_items by user %s (%d items)", user.id, len(ids))
+        return _shopping_changes(result)
 
 
 @mcp.tool(
