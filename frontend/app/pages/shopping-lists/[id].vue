@@ -202,6 +202,15 @@
         @save="createListItem"
       />
 
+      <!-- Pantry foods the recipes need, to check at home before leaving -->
+      <ShoppingListPantryCheck
+        v-if="pantryCheckItems.length && !isSearching"
+        class="mb-2"
+        :items="pantryCheckItems"
+        :recipes="recipeMap"
+        @add="createListItemFromFood"
+      />
+
       <TransitionGroup name="scroll-x-transition">
         <template v-for="(value, key) in itemsByLabel" :key="key">
           <BaseExpansionPanels v-if="hasMatches(value)" :v-model="0" start-open>
@@ -388,6 +397,7 @@ import MultiPurposeLabelSection from "~/components/Domain/ShoppingList/MultiPurp
 import ShoppingListAddItemForm from "~/components/Domain/ShoppingList/ShoppingListAddItemForm.vue";
 import ShoppingListQuickAdd from "~/components/Domain/ShoppingList/ShoppingListQuickAdd.vue";
 import ShoppingListItem from "~/components/Domain/ShoppingList/ShoppingListItem.vue";
+import ShoppingListPantryCheck from "~/components/Domain/ShoppingList/ShoppingListPantryCheck.vue";
 import { useShoppingListPage } from "~/composables/shopping-list-page/use-shopping-list-page";
 import { useLabelStore, useUnitStore, useFoodStore } from "~/composables/store";
 import { alert } from "~/composables/use-toast";
@@ -451,6 +461,8 @@ const {
   isOffline,
   createListItemData,
   createListItem,
+  createListItemFromFood,
+  pantryCheckItems,
   itemsByLabel,
   getLabelColor,
   loadingCounter,

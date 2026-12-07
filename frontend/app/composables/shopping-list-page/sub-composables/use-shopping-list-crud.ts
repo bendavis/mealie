@@ -1,4 +1,5 @@
 import type { ShoppingListOut, ShoppingListItemOut, ShoppingListMultiPurposeLabelOut } from "~/lib/api/types/household";
+import type { IngredientFoodOut } from "~/lib/api/types/recipe";
 import { useUserApi } from "~/composables/api";
 import { uuid4 } from "~/composables/use-utils";
 
@@ -144,42 +145,57 @@ export function useShoppingListCrud(
   }
 
   function createListItem() {
-    if (!shoppingList.value) {
-      return;
-    }
-
     if (!createListItemData.value.foodId && !createListItemData.value.note) {
       // don't create an empty item
       return;
     }
 
+    if (addItemToList(createListItemData.value)) {
+      createListItemData.value = listItemFactory();
+    }
+  }
+
+  function createListItemFromFood(food: IngredientFoodOut) {
+    const item = listItemFactory();
+    item.food = food;
+    item.foodId = food.id;
+    item.label = food.label ?? null;
+    item.labelId = food.labelId ?? null;
+    addItemToList(item);
+  }
+
+  function addItemToList(item: ShoppingListItemOut): boolean {
+    if (!shoppingList.value) {
+      return false;
+    }
+
     loadingCounter.value += 1;
 
     // ensure list id is set to the current list, which may not have loaded yet in the factory
-    createListItemData.value.shoppingListId = shoppingList.value.id;
+    item.shoppingListId = shoppingList.value.id;
 
     // ensure item is inserted into the end of the list, which may have been updated
-    createListItemData.value.position = shoppingList.value?.listItems?.length
+    item.position = shoppingList.value?.listItems?.length
       ? (shoppingList.value.listItems
           .map(({ position }) => position || 0)
           .reduce((a, b) => Math.max(a, b))) + 1
       : 0;
 
-    createListItemData.value.createdAt = new Date().toISOString();
-    createListItemData.value.updatedAt = createListItemData.value.createdAt;
+    item.createdAt = new Date().toISOString();
+    item.updatedAt = item.createdAt;
 
     updateListItemOrder();
 
-    shoppingListItemActions.createItem(createListItemData.value);
+    shoppingListItemActions.createItem(item);
     loadingCounter.value -= 1;
 
     if (shoppingList.value.listItems) {
       // add the item to the list immediately so the user sees the change
-      shoppingList.value.listItems.push(createListItemData.value);
+      shoppingList.value.listItems.push(item);
       updateListItemOrder();
     }
-    createListItemData.value = listItemFactory();
     refresh();
+    return true;
   }
 
   function updateUncheckedListItems() {
@@ -253,6 +269,7 @@ export function useShoppingListCrud(
     deleteListItem,
     deleteListItems,
     createListItem,
+    createListItemFromFood,
     updateUncheckedListItems,
     updateLabelOrder,
     cancelLabelOrder,

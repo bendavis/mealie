@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useShoppingListCrud } from "../use-shopping-list-crud";
 import { useShoppingListState } from "../use-shopping-list-state";
 import { MOCK_ITEM, MOCK_LABEL, MOCK_LABEL2, MOCK_LABEL3, MOCK_SHOPPING_LIST } from "./mocks";
+import { makeIngredientFood, makeLabel } from "~/tests/factories";
 
 const mockUpdate = vi.fn();
 const mockRefresh = vi.fn();
@@ -55,6 +56,7 @@ describe("use-shopping-list-crud", () => {
     saveListItem,
     deleteListItem,
     createListItem,
+    createListItemFromFood,
     updateLabelOrder,
     cancelLabelOrder,
     saveLabelOrder,
@@ -237,6 +239,20 @@ describe("use-shopping-list-crud", () => {
       shoppingList.value = null;
       createListItem();
       expect(shoppingListItemActions.createItem).not.toHaveBeenCalled();
+    });
+    test("creates an item from a food and keeps the add form draft", () => {
+      shoppingList.value = { ...MOCK_SHOPPING_LIST, listItems: [] };
+      createListItemData.value.note = "draft";
+      const label = makeLabel({ id: "label-1", name: "Pantry" });
+      const food = makeIngredientFood({ id: "food-1", name: "Soy Sauce", labelId: label.id, label });
+
+      createListItemFromFood(food);
+
+      expect(shoppingListItemActions.createItem).toHaveBeenCalledWith(
+        expect.objectContaining({ foodId: "food-1", food, labelId: "label-1", label, shoppingListId: MOCK_SHOPPING_LIST.id }),
+      );
+      expect(shoppingList.value?.listItems?.map(item => item.foodId)).toEqual(["food-1"]);
+      expect(createListItemData.value.note).toBe("draft");
     });
   });
   describe("update label order", () => {

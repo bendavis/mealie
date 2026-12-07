@@ -13,6 +13,7 @@ import type {
   HouseholdSummary,
   HouseholdRecipeSummary,
 } from "~/lib/api/types/household";
+import type { IngredientFoodOut } from "~/lib/api/types/recipe";
 
 const prefix = "/api";
 
@@ -25,6 +26,7 @@ const routes = {
   preferences: `${prefix}/households/preferences`,
   statistics: `${prefix}/households/statistics`,
   invitation: `${prefix}/households/invitations`,
+  pantryFood: (foodId: string) => `${prefix}/households/pantry/${foodId}`,
 
   householdsId: (id: string | number) => `${prefix}/groups/households/${id}`,
   householdsSelfRecipesSlug: (recipeSlug: string) => `${prefix}/households/self/recipes/${recipeSlug}`,
@@ -59,6 +61,14 @@ export class HouseholdAPI extends BaseCRUDAPIReadOnly<HouseholdSummary> {
   async setMemberPermissions(payload: SetPermissions) {
     // TODO: This should probably be a patch request, which isn't offered by the API currently
     return await this.requests.put<UserOut, SetPermissions>(routes.permissions, payload);
+  }
+
+  async addFoodToPantry(foodId: string) {
+    return await this.requests.put<IngredientFoodOut, object>(routes.pantryFood(foodId), {});
+  }
+
+  async removeFoodFromPantry(foodId: string) {
+    return await this.requests.delete<IngredientFoodOut>(routes.pantryFood(foodId));
   }
 
   async statistics() {

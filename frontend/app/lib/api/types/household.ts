@@ -752,6 +752,10 @@ export interface ToolOut {
   recipeCount: number;
   householdsWithTool: string[];
 }
+export interface ShoppingListPantryItemOut {
+  food: IngredientFoodOut;
+  recipeIds: string[];
+}
 export interface ShoppingListRemoveRecipeParams {
   recipeDecrementQuantity?: number;
 }

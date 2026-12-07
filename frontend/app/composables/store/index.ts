@@ -11,7 +11,7 @@ import { useLoggedInState } from "~/composables/use-logged-in-state";
 import { Organizer } from "~/lib/api/types/non-generated";
 
 export { useCategoryStore, usePublicCategoryStore, useCategoryData, resetCategoryStore } from "./use-category-store";
-export { useFoodStore, usePublicFoodStore, useFoodData, resetFoodStore } from "./use-food-store";
+export { useFoodStore, usePublicFoodStore, useFoodData, resetFoodStore, replaceFoodInStore } from "./use-food-store";
 export { useHouseholdStore, usePublicHouseholdStore, resetHouseholdStore } from "./use-household-store";
 export { useLabelStore, usePublicLabelStore, useLabelData, resetLabelStore } from "./use-label-store";
 export { useTagStore, usePublicTagStore, useTagData, resetTagStore } from "./use-tag-store";
