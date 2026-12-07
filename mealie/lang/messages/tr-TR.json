@@ -38,6 +38,8 @@
         "import-errors": {
             "ai-not-enabled": "YZ hizmetleri etkin değil",
             "ai-request-failed": "YZ sağlayıcısı isteği tamamlayamadı. Lütfen tekrar deneyin",
+            "document-too-many-images": "{filename} has too many images to process (more than {max_images}).",
+            "document-unreadable": "Couldn't read {filename}. It may be empty, damaged or password protected, or contain no text.",
             "image-provider-not-enabled": "YZ görsel hizmetleri etkin değil",
             "invalid-mealie-export": "This looks like a recipe exported from Mealie, but it could not be imported",
             "no-recipe-found": "Sağlanan kaynakta tarif bulunamadı",
@@ -53,6 +55,7 @@
             "creating-recipe-from-webpage-data": "Web sayfası verilerinden tarif oluşturuluyor...",
             "downloading-image": "Resim indiriliyor...",
             "downloading-video": "Video indiriliyor...",
+            "enriching-instructions": "Adding step details...",
             "extracting-recipe-data": "Tarif verileri çıkarılıyor...",
             "fetching-webpage": "Web sayfası alınıyor...",
             "organizing-recipe": "Tarif düzenleniyor...",

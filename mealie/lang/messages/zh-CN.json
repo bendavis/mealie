@@ -38,6 +38,8 @@
         "import-errors": {
             "ai-not-enabled": "AI 服务未启用",
             "ai-request-failed": "AI 提供商无法完成请求。请重试",
+            "document-too-many-images": "{filename} has too many images to process (more than {max_images}).",
+            "document-unreadable": "Couldn't read {filename}. It may be empty, damaged or password protected, or contain no text.",
             "image-provider-not-enabled": "AI 图像服务未启用",
             "invalid-mealie-export": "This looks like a recipe exported from Mealie, but it could not be imported",
             "no-recipe-found": "在提供的源中没有找到食谱",
@@ -53,6 +55,7 @@
             "creating-recipe-from-webpage-data": "从网页数据创建食谱……",
             "downloading-image": "正在下载图片……",
             "downloading-video": "正在下载视频……",
+            "enriching-instructions": "Adding step details...",
             "extracting-recipe-data": "正在提取食谱数据……",
             "fetching-webpage": "正在获取网页……",
             "organizing-recipe": "正在组织食谱……",
