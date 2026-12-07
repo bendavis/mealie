@@ -33,6 +33,11 @@ export function getReorderedDays(
   return affected.map(plan => toDay(plan, (lists[planKey(plan)] ?? []).map(meal => meal.id)));
 }
 
+/** The data of a meal copied by a drag, until it is saved: the copy keeps the meal, with a negative id. */
+export function copyMeal(meal: PlanEntryOut): PlanEntryOut {
+  return { ...meal, id: -Math.abs(meal.id) };
+}
+
 /**
  * Drag-and-drop state for the planner. Each plan (a day or a week) has one list of meals, which
  * `VueDraggable` changes in place; `onEnd` saves the new day and order of the moved meal.
@@ -73,8 +78,20 @@ export function useMealPlanDrag(
     if (fromIndex === toIndex && evt.oldIndex === evt.newIndex) return;
 
     const target = plans()[toIndex];
-    const moved = target && lists[planKey(target)]?.find(meal => meal.id === mealId);
-    if (!target || !moved) return;
+    if (!target) return;
+
+    // A meal dragged off a day that is over is copied: the list it joined holds a copy with a negative id
+    if (evt.pullMode === "clone") {
+      const copy = lists[planKey(target)]?.find(meal => meal.id < 0);
+      if (!copy) return;
+      copy.date = format(target.date, "yyyy-MM-dd");
+      copy.endDate = target.endDate ? format(target.endDate, "yyyy-MM-dd") : null;
+      await actions.copy(copy, toDay(target, (lists[planKey(target)] ?? []).map(meal => meal.id)));
+      return;
+    }
+
+    const moved = lists[planKey(target)]?.find(meal => meal.id === mealId);
+    if (!moved) return;
 
     // Keep the local entry on its new day until the saved plan comes back
     moved.date = format(target.date, "yyyy-MM-dd");
