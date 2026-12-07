@@ -1,0 +1,107 @@
+// Mealie "Mise" Design System Tokens (Ceramic Light + Obsidian Dark)
+:root,
+.v-theme--light {
+  --mise-bg: #F5F6F8;
+  --mise-surface: #FFFFFF;
+  --mise-surface-2: #ECEFF3;
+  --mise-surface-hover: #F1F4F8;
+  --mise-border: #E2E6EC;
+  --mise-border-strong: #CBD2DC;
+  --mise-text: #0F172A;
+  --mise-text-muted: #475569;
+  --mise-text-faint: #94A3B8;
+  --mise-primary: rgb(var(--v-theme-primary));
+  --mise-primary-soft: rgba(var(--v-theme-primary), 0.1);
+  --mise-green: #059669;
+  --mise-green-soft: rgba(5, 150, 105, 0.11);
+  --mise-amber: #D97706;
+  --mise-amber-soft: rgba(217, 119, 6, 0.11);
+  --mise-violet: #7C3AED;
+  --mise-violet-soft: rgba(124, 58, 237, 0.1);
+  --mise-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --mise-shadow-md: 0 10px 28px rgba(15, 23, 42, 0.09);
+  --mise-radius: 10px;
+  --mise-radius-sm: 7px;
+  --mise-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mise-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.v-theme--dark {
+  --mise-bg: #0B0D10;
+  --mise-surface: #13161C;
+  --mise-surface-2: #1B2029;
+  --mise-surface-hover: #1E242E;
+  --mise-border: #232832;
+  --mise-border-strong: #323947;
+  --mise-text: #F8FAFC;
+  --mise-text-muted: #94A3B8;
+  --mise-text-faint: #64748B;
+  --mise-primary: rgb(var(--v-theme-primary));
+  --mise-primary-soft: rgba(var(--v-theme-primary), 0.14);
+  --mise-green: #34D399;
+  --mise-green-soft: rgba(52, 211, 153, 0.14);
+  --mise-amber: #FBBF24;
+  --mise-amber-soft: rgba(251, 191, 36, 0.14);
+  --mise-violet: #A78BFA;
+  --mise-violet-soft: rgba(167, 139, 250, 0.15);
+  --mise-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --mise-shadow-md: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+html,
+body,
+.v-application {
+  font-family: var(--mise-sans) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+.v-application {
+  background-color: var(--mise-bg) !important;
+  color: var(--mise-text) !important;
+}
+
+.mise-mono {
+  font-family: var(--mise-mono) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+// Crisp Swiss 1px surfaces instead of dated Material 2 heavy elevation
+.v-card {
+  background-color: var(--mise-surface) !important;
+  border: 1px solid var(--mise-border) !important;
+  box-shadow: var(--mise-shadow-sm) !important;
+  border-radius: var(--mise-radius) !important;
+}
+
+.v-navigation-drawer {
+  background-color: var(--mise-surface) !important;
+  border-right: 1px solid var(--mise-border) !important;
+}
+
+.v-app-bar.mise-topbar {
+  background-color: var(--mise-surface) !important;
+  color: var(--mise-text) !important;
+  border-bottom: 1px solid var(--mise-border) !important;
+  box-shadow: none !important;
+}
+
+.v-overlay__content > .v-list,
+.v-menu > .v-overlay__content > .v-card {
+  border: 1px solid var(--mise-border-strong) !important;
+  box-shadow: var(--mise-shadow-md) !important;
+  border-radius: var(--mise-radius) !important;
+}
+
+.v-list-item--nav {
+  border-radius: var(--mise-radius-sm) !important;
+}
+
+.v-chip {
+  border-radius: var(--mise-radius-sm) !important;
+}
+
+@media (max-width: 780px) {
+  .mise-has-mobile-nav {
+    padding-bottom: 72px !important;
+  }
+}

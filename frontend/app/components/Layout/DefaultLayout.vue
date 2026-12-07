@@ -5,10 +5,71 @@
     <AppHeader>
       <v-btn
         icon
+        size="small"
+        variant="text"
+        class="d-none d-md-inline-flex"
         @click.stop="toggleSidebar"
       >
-        <v-icon> {{ $globals.icons.menu }}</v-icon>
+        <v-icon size="20">
+          {{ $globals.icons.menu }}
+        </v-icon>
       </v-btn>
+      <template #actions>
+        <v-menu
+          v-if="isOwnGroup"
+          location="bottom end"
+        >
+          <template #activator="{ props }">
+            <v-btn
+              v-bind="props"
+              color="primary"
+              variant="flat"
+              size="small"
+              class="mise-import-btn"
+            >
+              <v-icon size="16">
+                {{ $globals.icons.createAlt }}
+              </v-icon>
+              <span class="d-none d-sm-inline ml-1">{{ $t("general.create") }}</span>
+            </v-btn>
+          </template>
+          <v-list
+            density="comfortable"
+            class="py-1"
+          >
+            <template v-for="(item, index) in createLinks">
+              <div
+                v-if="!item.hide"
+                :key="item.title"
+              >
+                <v-divider
+                  v-if="item.insertDivider"
+                  :key="index"
+                  class="mx-2 my-1"
+                />
+                <v-list-item
+                  v-if="!item.restricted || isOwnGroup"
+                  :to="item.to"
+                  exact
+                >
+                  <template #prepend>
+                    <v-icon
+                      size="22"
+                      :icon="item.icon"
+                    />
+                  </template>
+                  <v-list-item-title class="font-weight-medium text-body-2">
+                    {{ item.title }}
+                  </v-list-item-title>
+                  <v-list-item-subtitle class="text-caption">
+                    {{ item.subtitle }}
+                  </v-list-item-subtitle>
+                </v-list-item>
+              </div>
+            </template>
+          </v-list>
+        </v-menu>
+      </template>
     </AppHeader>
 
     <AppSidebar
@@ -83,13 +144,16 @@
         </v-list>
       </v-menu>
     </AppSidebar>
-    <v-main class="pt-12">
+    <v-main class="mise-has-mobile-nav">
+      <AppRecipeTabBar :group-slug="groupSlug" />
       <v-scroll-x-transition>
         <div>
           <NuxtPage />
         </div>
       </v-scroll-x-transition>
     </v-main>
+
+    <AppMobileNav :group-slug="groupSlug" />
   </v-app>
 </template>
 
@@ -227,12 +291,6 @@ const topLinks = computed<SideBarLink[]>(() => [
     restricted: false,
   },
   {
-    icon: $globals.icons.search,
-    to: `/g/${groupSlug.value}/recipes/finder`,
-    title: i18n.t("recipe-finder.recipe-finder"),
-    restricted: false,
-  },
-  {
     icon: $globals.icons.calendarMultiselect,
     title: i18n.t("meal-plan.meal-planner"),
     to: "/household/mealplan/planner/view",
@@ -245,9 +303,9 @@ const topLinks = computed<SideBarLink[]>(() => [
     restricted: true,
   },
   {
-    icon: $globals.icons.pantry,
-    title: i18n.t("household.pantry"),
-    to: "/household/pantry",
+    icon: $globals.icons.book,
+    to: `/g/${groupSlug.value}/cookbooks`,
+    title: i18n.t("cookbook.cookbooks"),
     restricted: true,
   },
   {
@@ -257,9 +315,9 @@ const topLinks = computed<SideBarLink[]>(() => [
     restricted: true,
   },
   {
-    icon: $globals.icons.book,
-    to: `/g/${groupSlug.value}/cookbooks`,
-    title: i18n.t("cookbook.cookbooks"),
+    icon: $globals.icons.pantry,
+    title: i18n.t("household.pantry"),
+    to: "/household/pantry",
     restricted: true,
   },
   {
