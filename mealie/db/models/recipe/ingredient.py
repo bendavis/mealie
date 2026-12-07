@@ -23,6 +23,7 @@ households_to_ingredient_foods = sa.Table(
     SqlAlchemyBase.metadata,
     sa.Column("household_id", GUID, sa.ForeignKey("households.id"), index=True),
     sa.Column("food_id", GUID, sa.ForeignKey("ingredient_foods.id"), index=True),
+    sa.Column("stock_status", sa.String, nullable=False, server_default="in_stock"),
     sa.UniqueConstraint("household_id", "food_id", name="household_id_food_id_key"),
 )
 

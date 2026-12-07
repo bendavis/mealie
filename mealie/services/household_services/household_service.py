@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import UUID4
@@ -102,3 +103,24 @@ class HouseholdService(BaseService):
     def set_food_on_hand(self, food_id: UUID4, on_hand: bool) -> IngredientFoodOut | None:
         """Adds a food to the household pantry, or removes it. Returns None if the food is not in the group."""
         return self.repos.ingredient_foods.set_on_hand(food_id, self.household_id, on_hand)
+
+    def get_pantry_statuses(self) -> dict[UUID4, str]:
+        """Returns {food_id: 'in_stock' | 'low'} for all pantry items in the household."""
+        return self.repos.ingredient_foods.get_stock_statuses(self.household_id)
+
+    def set_food_stock_status(self, food_id: UUID4, stock_status: str) -> IngredientFoodOut | None:
+        """Sets 3-state pantry status ('in_stock', 'low', 'out') for a food in the household."""
+        return self.repos.ingredient_foods.set_stock_status(food_id, self.household_id, stock_status)
+
+    def set_want_to_try(self, recipe_slug: str | UUID, want_to_try: bool) -> HouseholdRecipeSummary:
+        """Adds or removes a recipe from the household's persistent 'Want to Try Soon' queue."""
+        now = datetime.now(UTC).replace(tzinfo=None) if want_to_try else None
+        return self.set_household_recipe(
+            recipe_slug,
+            HouseholdRecipeUpdate(want_to_try=want_to_try, want_to_try_at=now),
+        )
+
+    def get_want_to_try(self) -> list[HouseholdRecipeSummary]:
+        """Returns all recipes currently in the household's 'Want to Try Soon' queue."""
+        all_hr = self.repos.household_recipes.get_all()
+        return [hr.cast(HouseholdRecipeSummary) for hr in all_hr if hr.want_to_try]

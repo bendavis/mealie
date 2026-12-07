@@ -15,6 +15,7 @@ from mealie.routes._base.permissions import not_found
 from mealie.schema import mapper
 from mealie.schema.meal_plan import PlanEntryCreate, PlanEntryOut, PlanEntrySave, PlanEntryUpdate
 from mealie.schema.meal_plan.new_meal import (
+    PlanEntryMarkCooked,
     PlanEntryPagination,
     PlanEntryReorderUpdate,
     PlanEntryType,
@@ -22,12 +23,14 @@ from mealie.schema.meal_plan.new_meal import (
 )
 from mealie.schema.meal_plan.plan_rules import PlanRulesDay
 from mealie.schema.recipe.recipe import RecipeOut
+from mealie.schema.recipe.recipe_timeline_events import RecipeTimelineEventCreate, TimelineEventType
 from mealie.schema.response.pagination import OrderDirection, PaginationQuery
 from mealie.services.event_bus_service.event_types import (
     EventMealplanData,
     EventOperation,
     EventTypes,
 )
+from mealie.services.household_services.household_service import HouseholdService
 from mealie.services.query_filter.builder import QueryFilterBuilder
 
 router = APIRouter(prefix="/households/mealplans", tags=["Households: Meal Plans"])
@@ -238,6 +241,35 @@ class GroupMealplanController(BaseCrudController):
     @router.get("/{item_id}", response_model=PlanEntryOut)
     def get_one(self, item_id: int):
         return self.mixins.get_one(item_id)
+
+    @router.post("/{item_id}/cooked", response_model=PlanEntryOut)
+    def mark_cooked(self, item_id: int, payload: PlanEntryMarkCooked | None = None):
+        """Marks a planned meal as cooked, graduates Want to Try Soon, and optionally records a cook note."""
+        body = payload or PlanEntryMarkCooked()
+        existing = self.mixins.get_one(item_id)
+        timeline_event_id = existing.timeline_event_id
+
+        if body.cooked and existing.recipe_id:
+            hh_service = HouseholdService(self.group_id, self.household_id, self.repos)
+            hh_service.set_want_to_try(existing.recipe_id, False)
+            if body.note.strip():
+                event = self.repos.recipe_timeline_events.create(
+                    RecipeTimelineEventCreate(
+                        recipe_id=existing.recipe_id,
+                        user_id=self.user.id,
+                        subject=f"Cooked {existing.recipe.name if existing.recipe else existing.title}",
+                        message=body.note.strip(),
+                        event_type=TimelineEventType.info,
+                    )
+                )
+                timeline_event_id = event.id
+
+        update_payload = existing.cast(
+            PlanEntryUpdate,
+            cooked=body.cooked,
+            timeline_event_id=timeline_event_id,
+        )
+        return self.mixins.update_one(update_payload, item_id)
 
     @router.put("/{item_id}", response_model=PlanEntryOut)
     def update_one(self, item_id: int, data: PlanEntryUpdate):

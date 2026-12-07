@@ -1,7 +1,7 @@
 import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Column, Date, Float, ForeignKey, Integer, String, Table, UniqueConstraint, orm
+from sqlalchemy import Boolean, Column, Date, Float, ForeignKey, Integer, String, Table, UniqueConstraint, orm
 from sqlalchemy.ext.associationproxy import AssociationProxy, association_proxy
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -72,6 +72,10 @@ class GroupMealPlan(SqlAlchemyBase, BaseMixins):
     recipe_id: FilterableColumn[GUID | None] = mapped_column(GUID, ForeignKey("recipes.id"), index=True)
     recipe_scale: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
     recipe: Mapped[RecipeModel | None] = orm.relationship("RecipeModel", back_populates="meal_entries", uselist=False)
+    cooked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    timeline_event_id: Mapped[GUID | None] = mapped_column(
+        GUID, ForeignKey("recipe_timeline_events.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     @auto_init()
     def __init__(self, **_) -> None:

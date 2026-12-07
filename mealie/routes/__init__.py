@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from . import (
     admin,
+    ai,
     app,
     auth,
     comments,
@@ -20,6 +21,7 @@ from . import (
 router = APIRouter(prefix="/api")
 
 router.include_router(app.router)
+router.include_router(ai.router)
 router.include_router(auth.router)
 router.include_router(users.router)
 router.include_router(households.router)

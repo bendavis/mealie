@@ -16,6 +16,8 @@ from .household_preferences import HouseholdPreferencesOut, HouseholdPreferences
 
 class HouseholdRecipeBase(MealieModel):
     last_made: datetime | None = None
+    want_to_try: bool = False
+    want_to_try_at: datetime | None = None
 
 
 class HouseholdRecipeSummary(HouseholdRecipeBase, MealieOutModel):
