@@ -219,6 +219,35 @@ export const useMealplans = function (range: Ref<DateRange>) {
       }
     },
 
+    /**
+     * Saves a copy of `meal` on the day in `day`. `day.entryIds` is the order of that day with the copy in it,
+     * where the copy still has the id of `meal`.
+     */
+    async copy(meal: PlanEntryOut, day: PlanEntryReorderUpdate) {
+      loading.value = true;
+      try {
+        const { data } = await api.mealplans.createOne({
+          date: day.date,
+          endDate: day.endDate,
+          entryType: meal.entryType,
+          title: meal.title ?? "",
+          text: meal.text ?? "",
+          recipeId: meal.recipeId ?? null,
+          recipeScale: meal.recipeScale ?? 1,
+        });
+        if (data) {
+          await api.mealplans.reorder([{ ...day, entryIds: day.entryIds.map(id => id === meal.id ? data.id : id) }]);
+        }
+        else {
+          alert.error(i18n.t("events.something-went-wrong"));
+        }
+        await this.refreshAll();
+      }
+      finally {
+        loading.value = false;
+      }
+    },
+
     async deleteOne(id: string | number) {
       loading.value = true;
       const { data } = await api.mealplans.deleteOne(id);
