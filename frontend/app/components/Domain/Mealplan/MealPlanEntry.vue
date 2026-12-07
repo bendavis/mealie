@@ -43,6 +43,17 @@
         {{ $t("meal-plan.cooking-it-today") }}
       </v-btn>
       <v-btn
+        v-if="meal.recipe"
+        :color="isCooked ? 'success' : undefined"
+        :variant="isCooked ? 'tonal' : 'outlined'"
+        size="small"
+        :prepend-icon="isCooked ? 'mdi-check-circle' : 'mdi-check-circle-outline'"
+        :loading="markingCooked"
+        @click="toggleCooked"
+      >
+        {{ isCooked ? "Cooked" : "Mark Cooked" }}
+      </v-btn>
+      <v-btn
         v-if="meal.recipe && meal.entryType"
         class="ms-auto"
         :icon="$globals.icons.diceMultiple"
@@ -233,6 +244,35 @@ const cardMenuItems = computed(() => [
 function remove() {
   open.value = false;
   calendar.actions.deleteOne(props.meal.id);
+}
+
+const isCooked = ref(Boolean((props.meal as any).cooked));
+const markingCooked = ref(false);
+
+watch(
+  () => (props.meal as any).cooked,
+  (val) => {
+    isCooked.value = Boolean(val);
+  },
+);
+
+async function toggleCooked() {
+  const next = !isCooked.value;
+  markingCooked.value = true;
+  try {
+    await $fetch(`/api/households/mealplans/${props.meal.id}/cooked`, {
+      method: "POST",
+      body: { cooked: next, createTimelineEvent: next },
+      headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
+    });
+    isCooked.value = next;
+  }
+  catch {
+    // Non-blocking
+  }
+  finally {
+    markingCooked.value = false;
+  }
 }
 
 /** Moves a week entry onto today, so it's treated like any other meal made today */

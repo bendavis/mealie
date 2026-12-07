@@ -17,9 +17,10 @@
       </template>
     </BasePageTitle>
     <v-sheet
-      :class="$vuetify.display.smAndDown ? 'pa-0' : 'px-3 py-0'"
+      :class="$vuetify.display.smAndDown ? 'pa-2' : 'px-3 py-0'"
       style="background-color: transparent;"
     >
+      <RecipeTimelineStats />
       <RecipeTimeline
         v-if="queryFilter"
         v-model="ready"
@@ -33,6 +34,7 @@
 <script setup lang="ts">
 import { useUserApi } from "~/composables/api";
 import RecipeTimeline from "~/components/Domain/Recipe/RecipeTimeline.vue";
+import RecipeTimelineStats from "~/components/Domain/Recipe/RecipeTimelineStats.vue";
 
 definePageMeta({
   middleware: ["auth", "group-only"],

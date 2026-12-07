@@ -8,6 +8,10 @@
       @list-created="addShoppingList"
     />
     <GroupMealPlanCalendarDialog v-model="calendarDialog" />
+    <MealPlanSmartFillDialog
+      v-model="smartFillDialog"
+      @added="actions.refresh()"
+    />
 
     <div class="toolbar d-flex flex-wrap align-center ga-2 mb-3">
       <v-btn variant="outlined" @click="goToday">
@@ -63,6 +67,23 @@
           {{ $t("meal-plan.month-view") }}
         </v-btn>
       </v-btn-toggle>
+      <v-btn
+        size="small"
+        variant="tonal"
+        color="primary"
+        prepend-icon="mdi-sparkles"
+        @click="smartFillDialog = true"
+      >
+        Smart Fill
+      </v-btn>
+      <v-btn
+        size="small"
+        variant="outlined"
+        prepend-icon="mdi-graph-outline"
+        to="/shopping-lists"
+      >
+        Flow Map
+      </v-btn>
       <v-btn
         :icon="$globals.icons.cartCheck"
         :aria-label="$t('meal-plan.add-all-to-list')"
@@ -133,6 +154,7 @@ import { useHouseholdSelf } from "~/composables/use-households";
 import type { PlannerSelection, PlannerView } from "~/composables/use-mealplan-range-calendar";
 import { getLoadRange, isInRange, selectionFor, stepSelection, viewAt } from "~/composables/use-mealplan-range-calendar";
 import type { MealPlanCalendarView } from "~/composables/use-users/preferences";
+import MealPlanSmartFillDialog from "~/components/Domain/Mealplan/MealPlanSmartFillDialog.vue";
 import { useUserMealPlanPreferences } from "~/composables/use-users/preferences";
 
 definePageMeta({
@@ -146,6 +168,7 @@ const display = useDisplay();
 const { household, actions: householdActions } = useHouseholdSelf();
 const { shoppingLists, open: shoppingListDialog, addAllToList, addShoppingList } = useAddToShoppingListDialog();
 const calendarDialog = ref(false);
+const smartFillDialog = ref(false);
 const calendarOpen = ref(false);
 const sidebar = computed(() => display.lgAndUp.value);
 
