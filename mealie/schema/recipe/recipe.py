@@ -266,6 +266,7 @@ class RecipeSummary(MealieOutModel):
     tags: list[TagOut] = []
     tools: list[ToolOut] = []
     rating: float | None = None
+    nutrition: Nutrition | None = None
     org_url: str | None = Field(None, alias="orgURL")
 
     date_added: datetime.date | None = None
