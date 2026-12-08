@@ -83,6 +83,7 @@ export interface AIProviderSettingsOut {
   imageProviderId: string | null;
   enrichNonAiImports: boolean;
   providers: AIProviderSummary[];
+  jevConfigured: boolean;
   aiEnabled: boolean;
   audioProviderEnabled: boolean;
   imageProviderEnabled: boolean;

@@ -109,7 +109,7 @@
       />
       <v-card class="mb-4 pa-4">
         <v-switch
-          v-model="mcpSettings.enabled"
+          :model-value="mcpSettings.enabled"
           :label="$t('settings.mcp.enabled')"
           :disabled="mcpSaving || (!!mcpSettings.configuration_error && !mcpSettings.enabled)"
           :loading="mcpSaving"
@@ -129,7 +129,38 @@
         <p class="text-caption mb-0">
           {{ $t('settings.mcp.disable-warning') }}
         </p>
-        <v-alert v-if="mcpError" type="error">
+        <v-divider class="my-4" />
+        <v-radio-group
+          :model-value="mcpSettings.ask_ai_provider"
+          :label="$t('settings.ask-ai.provider')"
+          :disabled="mcpSaving || !mcpLoaded"
+          density="compact"
+          inline
+          @update:model-value="saveAskAi"
+        >
+          <v-radio
+            v-for="provider in askAiProviders"
+            :key="provider.value"
+            :label="provider.title"
+            :value="provider.value"
+          />
+        </v-radio-group>
+        <template v-if="mcpSettings.ask_ai_provider !== 'api'">
+          <v-alert v-if="mcpSettings.acp_configuration_error" type="warning" class="mb-3">
+            {{ mcpSettings.acp_configuration_error }}
+          </v-alert>
+          <p class="mb-2">
+            {{ $t('settings.ask-ai.agent-status', [$t(`settings.ask-ai.status.${mcpSettings.acp_status}`)]) }}
+          </p>
+          <p class="text-body-2 mb-2">
+            {{ $t('settings.ask-ai.login-help') }}
+            <code class="text-wrap">docker compose exec --user root mealie mealie-acp-login {{ mcpSettings.ask_ai_provider }}</code>
+          </p>
+          <v-btn :loading="mcpSaving" variant="tonal" @click="restartAskAi">
+            {{ $t('settings.ask-ai.restart') }}
+          </v-btn>
+        </template>
+        <v-alert v-if="mcpError" type="error" class="mt-3">
           {{ mcpError }}
         </v-alert>
       </v-card>
@@ -291,6 +322,8 @@
 </template>
 
 <script setup lang="ts">
+import { useIntervalFn } from "@vueuse/core";
+import type { AskAiProvider, McpSettingRequest, McpSettingResponse } from "~/lib/api/types/ai";
 import { useAdminApi, useUserApi } from "~/composables/api";
 import { validators } from "~/composables/use-validators";
 import { useAsyncKey } from "~/composables/use-utils";
@@ -363,42 +396,83 @@ function isLocalHostOrHttps() {
 }
 const api = useUserApi();
 const adminApi = useAdminApi();
-interface McpSettings {
-  enabled: boolean;
-  url: string | null;
-  configuration_error: string | null;
-}
-const mcpSettings = ref<McpSettings>({ enabled: false, url: null, configuration_error: null });
+const askAiProviders = computed<Array<{ title: string; value: AskAiProvider }>>(() => [
+  { title: i18n.t("settings.ask-ai.api"), value: "api" },
+  { title: "ACP · Claude", value: "claude" },
+  { title: "ACP · Codex", value: "codex" },
+  { title: "ACP · Antigravity", value: "agy" },
+]);
+const mcpSettings = ref<McpSettingResponse>({
+  enabled: false,
+  url: null,
+  configuration_error: null,
+  ask_ai_provider: "api",
+  acp_status: "disabled",
+  acp_configuration_error: null,
+});
+const mcpLoaded = ref(false);
 const mcpSaving = ref(false);
 const mcpError = ref("");
+let mcpRequest = 0;
 
 async function loadMcp() {
+  if (mcpSaving.value) return;
+  const request = ++mcpRequest;
   try {
-    const response = await $axios.get<McpSettings>("/api/admin/mcp");
+    const response = await $axios.get<McpSettingResponse>("/api/admin/mcp");
+    if (request !== mcpRequest) return;
     mcpSettings.value = response.data;
+    mcpLoaded.value = true;
   }
   catch {
-    mcpError.value = i18n.t("settings.mcp.load-error");
+    if (request === mcpRequest) mcpError.value = i18n.t("settings.mcp.load-error");
   }
 }
 
 async function saveMcp(enabled: boolean | null) {
-  if (enabled === null) return;
-  mcpSettings.value.enabled = enabled;
+  if (enabled !== null) await saveMcpSettings({ enabled });
+}
+
+async function saveAskAi(askAiProvider: AskAiProvider) {
+  await saveMcpSettings({ ask_ai_provider: askAiProvider });
+}
+
+async function saveMcpSettings(update: McpSettingRequest) {
+  ++mcpRequest;
   mcpSaving.value = true;
   mcpError.value = "";
   try {
-    const response = await $axios.put<McpSettings>("/api/admin/mcp", { enabled: mcpSettings.value.enabled });
+    const response = await $axios.put<McpSettingResponse>("/api/admin/mcp", update);
     mcpSettings.value = response.data;
   }
-  catch {
-    mcpSettings.value.enabled = !mcpSettings.value.enabled;
-    mcpError.value = i18n.t("settings.mcp.save-error");
+  catch (error) {
+    const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+    mcpError.value = typeof detail === "string" ? detail : i18n.t("settings.mcp.save-error");
   }
   finally {
     mcpSaving.value = false;
   }
 }
+
+async function restartAskAi() {
+  ++mcpRequest;
+  mcpSaving.value = true;
+  mcpError.value = "";
+  try {
+    const response = await $axios.post<McpSettingResponse>("/api/admin/mcp/ask-ai/restart");
+    mcpSettings.value = response.data;
+  }
+  catch {
+    mcpError.value = i18n.t("settings.ask-ai.restart-error");
+  }
+  finally {
+    mcpSaving.value = false;
+  }
+}
+
+useIntervalFn(() => {
+  if (mcpSettings.value.ask_ai_provider !== "api") void loadMcp();
+}, 3000);
 
 const adminStatsText: { [key: string]: string } = {
   totalRecipes: i18n.t("general.recipes"),

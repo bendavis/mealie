@@ -9,6 +9,7 @@ class ScrapeRecipeTest(MealieModel):
 
 
 class ScrapeRecipeBase(MealieModel):
+    check_duplicates: bool = False
     include_tags: bool = False
     include_categories: bool = False
 
@@ -36,6 +37,8 @@ class ScrapeRecipeData(ScrapeRecipeBase):
 
 class ScrapeRecipeAI(MealieModel):
     """Source material for an AI recipe import. At least one field, or one image, is required."""
+
+    check_duplicates: bool = False
 
     content: str | None = None
     """HTML, a JSON string of a https://schema.org/Recipe object, or plain text"""

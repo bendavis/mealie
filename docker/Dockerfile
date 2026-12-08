@@ -123,6 +123,34 @@ RUN . $VENV_PATH/bin/activate \
     && pip install --require-hashes -r /dist/requirements.txt --find-links /dist
 
 ###############################################
+# ACP agents
+###############################################
+FROM node:26@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996 AS acp-agents
+ARG TARGETARCH
+
+# renovate: datasource=npm depName=@agentclientprotocol/claude-agent-acp
+ARG CLAUDE_ACP_VERSION=0.115.1
+# renovate: datasource=npm depName=@agentclientprotocol/codex-acp
+ARG CODEX_ACP_VERSION=2.13.0
+ARG AGY_VERSION=1.5.25-4542227695927296
+
+RUN npm install --global --prefix /opt/mealie-acp \
+    "@agentclientprotocol/claude-agent-acp@${CLAUDE_ACP_VERSION}" \
+    "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}" \
+    && case "$TARGETARCH" in \
+        amd64) agy_arch=x64; agy_file=x64; agy_sha=1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210 ;; \
+        arm64) agy_arch=arm; agy_file=arm64; agy_sha=b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115 ;; \
+        *) exit 1 ;; \
+    esac \
+    && curl -fsSL "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}/linux-${agy_arch}/cli_linux_${agy_file}.tar.gz" -o /tmp/agy.tar.gz \
+    && echo "$agy_sha  /tmp/agy.tar.gz" | sha256sum -c \
+    && mkdir /opt/mealie-acp/agy \
+    && tar -xzf /tmp/agy.tar.gz -C /opt/mealie-acp/agy \
+    && ln -s ../agy/antigravity /opt/mealie-acp/bin/agy \
+    && /opt/mealie-acp/bin/agy --help >/dev/null \
+    && rm /tmp/agy.tar.gz
+
+###############################################
 # Production Image
 ###############################################
 FROM python-base AS production
@@ -138,10 +166,21 @@ RUN apt-get update \
     ffmpeg \
     gosu \
     iproute2 \
+    libatomic1 \
+    libstdc++6 \
     libldap-common \
     libldap2 \
     unzip \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=acp-agents /usr/local/bin/node /usr/local/bin/node
+COPY --from=acp-agents /opt/mealie-acp /opt/mealie-acp
+COPY mealie/services/ai/acp_agent.py /usr/local/libexec/mealie-acp-agent.py
+COPY --chmod=0755 docker/acp-login.sh /usr/local/bin/mealie-acp-login
+ENV PATH="/opt/mealie-acp/bin:$PATH"
+ENV ACP_HOME="/var/lib/mealie-acp"
+RUN useradd --system --user-group --home-dir /var/lib/mealie-acp --shell /usr/sbin/nologin mealie-acp
+VOLUME ["/var/lib/mealie-acp"]
 
 # create directory used for Docker Secrets
 RUN mkdir -p /run/secrets

@@ -52,7 +52,8 @@
         </div>
       </div>
 
-      <div class="d-flex align-center ga-2">
+      <div class="d-flex align-center flex-wrap ga-2">
+        <slot name="search-action" />
         <button
           type="button"
           class="mise-filter-toggle"

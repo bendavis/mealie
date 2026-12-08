@@ -1,13 +1,17 @@
 from functools import cached_property
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Response, status
 
+from mealie.mcp.oauth import ask_ai_provider
 from mealie.routes._base.base_controllers import BaseUserController
 from mealie.routes._base.controller import controller
 from mealie.routes._base.routers import UserAPIRouter
 from mealie.schema.ai.mise_ai import (
+    AiChatPermissionUpdate,
     AiChatRequest,
     AiChatResponse,
+    AiChatState,
+    AskAiProvider,
     RecipeGenerateImageOut,
     RecipeGenerateImageRequest,
     RecipeNutritionCostOut,
@@ -16,6 +20,7 @@ from mealie.schema.ai.mise_ai import (
     RecipeTwistRequest,
     SmartFillOut,
 )
+from mealie.services.ai.ask_ai_acp import ask_ai_acp
 from mealie.services.ai.mise_ai_service import MiseAiService
 
 router = UserAPIRouter(prefix="/ai", tags=["AI: Kitchen Assistant"])
@@ -30,7 +35,28 @@ class MiseAiController(BaseUserController):
     @router.post("/chat", response_model=AiChatResponse)
     async def chat(self, payload: AiChatRequest):
         """Screen-context-aware Kitchen Assistant backed by local Mealie tools + BYOK LLM."""
-        return await self.service.chat(payload)
+        provider = ask_ai_provider(self.session)
+        if provider == AskAiProvider.api:
+            return await self.service.chat(payload)
+        self.session.close()
+        return await ask_ai_acp.chat(self.user, provider, payload)
+
+    @router.get("/chat", response_model=AiChatState)
+    async def chat_state(self) -> AiChatState:
+        return ask_ai_acp.state(self.user, ask_ai_provider(self.session))
+
+    @router.delete("/chat", status_code=status.HTTP_204_NO_CONTENT)
+    async def reset_chat(self) -> Response:
+        if ask_ai_provider(self.session) != AskAiProvider.api:
+            await ask_ai_acp.reset(self.user)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.post("/chat/permissions/{permission_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def answer_chat_permission(self, permission_id: str, payload: AiChatPermissionUpdate) -> Response:
+        if ask_ai_provider(self.session) != ask_ai_acp.provider:
+            raise HTTPException(404, "This Ask AI permission request has expired.")
+        ask_ai_acp.answer_permission(self.user, permission_id, payload.allow)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.post("/recipes/{slug}/compute-nutrition", response_model=RecipeNutritionCostOut)
     def compute_nutrition(self, slug: str):

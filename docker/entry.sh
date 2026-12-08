@@ -11,6 +11,35 @@ add_user() {
     usermod -o -u "$PUID" abc
 }
 
+start_acp_broker() {
+    local acp_home="${ACP_HOME:-/var/lib/mealie-acp}"
+    local data_dir="${DATA_DIR:-/app/data}"
+
+    acp_home="$(realpath -m "$acp_home")"
+    data_dir="$(realpath -m "$data_dir")"
+    if [[ "$acp_home/" = "$data_dir/"* || "$data_dir/" = "$acp_home/"* ]]; then
+        echo "Ask AI ACP requires separate ACP_HOME and DATA_DIR directories." >&2
+        return
+    fi
+    if [ "$PUID" = "$(id -u mealie-acp)" ]; then
+        echo "Ask AI ACP is unavailable because PUID matches the ACP user ID." >&2
+        return
+    fi
+    if ! install -d -o mealie-acp -g mealie-acp -m 0700 "$acp_home" ||
+       ! install -d -o mealie-acp -g "$PGID" -m 2750 /run/mealie-acp ||
+       ! install -d -o "$PUID" -g "$PGID" -m 0700 "$data_dir"; then
+        echo "Could not prepare the private Ask AI ACP directories." >&2
+        return
+    fi
+
+    env -i PATH="$PATH" ACP_HOME="$acp_home" gosu mealie-acp /bin/sh -c '
+        while true; do
+            /usr/local/bin/python /usr/local/libexec/mealie-acp-agent.py serve
+            sleep 3
+        done
+    ' &
+}
+
 change_user() {
     if [ "$(id -u)" = $PUID ]; then
         echo "
@@ -21,6 +50,7 @@ change_user() {
         # If container is started as root then create a new user and switch to it
         add_user
         chown -R $PUID:$PGID /app
+        start_acp_broker
 
         echo "Switching to dedicated user"
         exec gosu $PUID "$BASH_SOURCE" "$@"

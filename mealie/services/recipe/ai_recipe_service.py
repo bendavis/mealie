@@ -54,6 +54,7 @@ class AIRecipeService(RecipeService):
         translate_language: str | None = None,
         create_new_organizers: bool = False,
         on_progress: Callable[[str], Awaitable[None]] | None = None,
+        before_finalize: Callable[[RecipeDraft], Awaitable[None]] | None = None,
     ) -> RecipeOut:
         """
         Creates a recipe from any combination of content, images, a URL, and uploaded documents.
@@ -79,6 +80,7 @@ class AIRecipeService(RecipeService):
                 translate_language=translate_language,
                 create_new_organizers=create_new_organizers,
                 on_progress=on_progress,
+                before_finalize=before_finalize,
             )
 
             recipe = self.create_one(recipe_data)
@@ -100,6 +102,7 @@ class AIRecipeService(RecipeService):
         translate_language: str | None = None,
         create_new_organizers: bool = False,
         on_progress: Callable[[str], Awaitable[None]] | None = None,
+        before_finalize: Callable[[RecipeDraft], Awaitable[None]] | None = None,
     ) -> RecipeDraft:
         """
         Compiles the given source material into a recipe.
@@ -129,6 +132,8 @@ class AIRecipeService(RecipeService):
         )
 
         result = await RecipeImportWorkflow().run(ctx)
+        if before_finalize:
+            await before_finalize(result.recipe)
         return await finalize_scraped_recipe(result.recipe, self.translator, on_progress=on_progress)
 
     def _document_read_error(self, filename: str, error: DocumentExtractionError | None = None) -> DocumentReadError:

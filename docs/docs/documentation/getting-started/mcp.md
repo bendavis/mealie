@@ -31,6 +31,41 @@ Local development and tests can use an HTTP loopback address.
 The client must be able to reach your Mealie server.
 Allow OAuth discovery and `/oauth` requests through your reverse proxy, as well as `/mcp` requests.
 
+## Use Ask AI with ACP
+
+In **Site Settings → MCP**, choose **API** or an ACP agent for **Ask AI Provider**.
+The Docker image includes Claude, Codex, and Google Antigravity.
+API is the default and uses the group's existing AI provider configuration.
+
+Sign in from the container terminal with the provider's native sign-in.
+Replace `codex` with `claude` or `agy` for the other agents.
+
+```bash
+docker compose exec --user root mealie mealie-acp-login codex
+```
+
+The login command runs the provider as a dedicated container user.
+Only that user and the container administrator can read the provider credentials.
+The site uses that provider account for ACP requests from all Mealie users.
+Choose **Restart Agent** after sign-in so the agent can load the new credentials.
+
+Ask AI connects to Mealie's private MCP listener when it creates or resumes a conversation.
+The connection uses the signed-in user's Mealie permissions and does not prompt for OAuth.
+The public MCP switch can remain off.
+Ask AI presents permission requests for Mealie tools and web search.
+It rejects other ACP permission requests automatically.
+
+Mealie monitors the selected agent and restarts it if it exits.
+Ask AI resumes the user's ACP session after a restart.
+Select **New Chat** in Ask AI to clear the conversation and start a fresh session.
+The provider's retention settings govern its own conversation records.
+
+ACP requires one Mealie worker and the image's default Docker entrypoint.
+Mount a persistent volume at `/var/lib/mealie-acp` for provider credentials and history.
+Keep that volume separate from Mealie's application data.
+The entrypoint restricts both data directories to their respective container users.
+Set `ACP_HOME` to use a different directory for the agent volume.
+
 ## Connect a client
 
 1. Add a remote MCP connection in your client's connector settings.

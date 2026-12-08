@@ -6,7 +6,11 @@
       v-model:search-query="composerSearch"
       v-model:show-filters="showAdvancedFilters"
       :want-to-try-count="wantToTryIds.size"
-    />
+    >
+      <template v-if="isOwnGroup && group?.aiProviderSettings?.jevConfigured" #search-action>
+        <RecipeJevSearch :key="groupSlug" :group-slug="groupSlug" />
+      </template>
+    </RecipeAtMentionBar>
 
     <div
       v-show="showAdvancedFilters"
@@ -54,6 +58,7 @@ import RecipeExplorerPageSearch from "./RecipeExplorerPageParts/RecipeExplorerPa
 import RecipeAtMentionBar, { type MiseQuickFilter, type MiseRecipeViewMode } from "./RecipeExplorerPageParts/RecipeAtMentionBar.vue";
 import RecipeTableView from "./RecipeExplorerPageParts/RecipeTableView.vue";
 import RecipeSwipeDeck from "./RecipeExplorerPageParts/RecipeSwipeDeck.vue";
+import RecipeJevSearch from "~/components/Domain/Recipe/RecipeJevSearch.vue";
 import { useLoggedInState } from "~/composables/use-logged-in-state";
 import RecipeCardSection from "~/components/Domain/Recipe/RecipeCardSection.vue";
 import { useLazyRecipes } from "~/composables/recipes";
@@ -62,6 +67,7 @@ import type { RecipeSummary } from "~/lib/api/types/recipe";
 const auth = useMealieAuth();
 const route = useRoute();
 const { isOwnGroup } = useLoggedInState();
+const { group } = useGroupSelf();
 const groupSlug = computed(() => (route.params.groupSlug as string) || auth.user.value?.groupSlug || "");
 
 const { recipes, appendRecipes, replaceRecipes } = useLazyRecipes(isOwnGroup.value ? null : groupSlug.value);

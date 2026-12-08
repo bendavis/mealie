@@ -161,6 +161,7 @@ class AppSettings(AppLoggingSettings):
 
     API_PORT: int = 9000
     API_DOCS: bool = True
+    ACP_HOME: Path | None = None
     TOKEN_TIME: int = 48
     """time in hours"""
 

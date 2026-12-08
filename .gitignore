@@ -16,6 +16,7 @@ frontend/.yarnrc.yml
 
 dev/code-generation/generated/*
 dev/data/mealie.db-journal
+dev/data/acp/
 dev/data/backups/*
 dev/data/debug/*
 dev/data/img/*
