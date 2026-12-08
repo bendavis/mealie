@@ -2,6 +2,7 @@ from mealie.routes._base.routers import AdminAPIRouter
 
 from . import (
     admin_about,
+    admin_acp_login,
     admin_backups,
     admin_debug,
     admin_email,
@@ -23,3 +24,4 @@ router.include_router(admin_email.router, tags=["Admin: Email"])
 router.include_router(admin_backups.router, tags=["Admin: Backups"])
 router.include_router(admin_maintenance.router, tags=["Admin: Maintenance"])
 router.include_router(admin_debug.router, tags=["Admin: Debug"])
+router.include_router(admin_acp_login.router, tags=["Admin: ACP Login"])
