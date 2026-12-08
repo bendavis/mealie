@@ -284,7 +284,10 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         assert profile_response.json()["result"]["structuredContent"]["id"] == profile["id"]
         _tool_result(_tool(client, access, "search_recipes"))
         denied = _tool(
-            client, access, "add_shopping_item", {"list_id": "00000000-0000-0000-0000-000000000000", "note": "Milk"}
+            client,
+            access,
+            "add_shopping_items",
+            {"list_id": "00000000-0000-0000-0000-000000000000", "items": [{"note": "Milk"}]},
         )
         assert denied.status_code == 403
         # Step-up keeps the scopes already granted so re-authorizing doesn't drop read access
@@ -380,10 +383,16 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         )
         assert shopping_list.status_code == 201, shopping_list.text
         list_id = shopping_list.json()["id"]
-        item = _tool_result(_tool(client, write_access, "add_shopping_item", {"list_id": list_id, "note": "Milk"}))
-        item_id = item["createdItems"][0]["id"]
-        _tool_result(_tool(client, write_access, "update_shopping_item", {"item_id": item_id, "quantity": 2}))
-        _tool_result(_tool(client, write_access, "set_shopping_item_checked", {"item_id": item_id, "checked": True}))
+        item = _tool_result(
+            _tool(client, write_access, "add_shopping_items", {"list_id": list_id, "items": [{"note": "Milk"}]})
+        )
+        item_id = item["created"][0]["id"]
+        _tool_result(
+            _tool(client, write_access, "update_shopping_items", {"items": [{"item_id": item_id, "quantity": 2}]})
+        )
+        _tool_result(
+            _tool(client, write_access, "update_shopping_items", {"items": [{"item_id": item_id, "checked": True}]})
+        )
         _tool_result(_tool(client, write_access, "get_shopping_list", {"list_id": list_id}))
         _tool_result(_tool(client, write_access, "list_shopping_lists"))
 
@@ -393,17 +402,92 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
             _tool(client, write_access, "rename_shopping_list", {"list_id": new_list_id, "name": "MCP weekly shop"})
         )
         assert renamed["name"] == "MCP weekly shop"
-        for note in ("Eggs", "Bread", "Butter"):
-            _tool_result(_tool(client, write_access, "add_shopping_item", {"list_id": new_list_id, "note": note}))
+        food = client.post(
+            "/api/foods", json={"name": "MCP flour", "aliases": [{"name": "MCP plain flour"}]}, headers=mealie_auth
+        )
+        assert food.status_code == 201, food.text
+        food_id = food.json()["id"]
+        unit = client.post(
+            "/api/units",
+            json={"name": "MCP cup", "abbreviation": "mcpc", "aliases": [{"name": "MCP cups"}]},
+            headers=mealie_auth,
+        )
+        assert unit.status_code == 201, unit.text
+        unit_id = unit.json()["id"]
+        added = _tool_result(
+            _tool(
+                client,
+                write_access,
+                "add_shopping_items",
+                {
+                    "list_id": new_list_id,
+                    "items": [
+                        {"note": "Eggs"},
+                        {"note": "Bread"},
+                        {"note": "Butter"},
+                        {"food_id": food_id, "unit_id": unit_id, "quantity": 2},
+                    ],
+                },
+            )
+        )
+        assert len(added["created"]) == 4
+        assert added["created"][3]["foodId"] == food_id and added["created"][3]["unitId"] == unit_id
+        # A batch with one item that is not valid adds nothing.
+        for bad_items in (
+            [{"note": "Jam"}, {"note": "Ham", "food_id": str(uuid4())}],
+            [{"note": "Jam"}, {"note": " "}],
+            [{"note": "Jam"}, {"note": "Ham", "quantity": 0}],
+            [],
+        ):
+            assert _tool(
+                client, write_access, "add_shopping_items", {"list_id": new_list_id, "items": bad_items}
+            ).json()["result"]["isError"], bad_items
         items = _tool_result(_tool(client, write_access, "get_shopping_list", {"list_id": new_list_id}))["listItems"]
-        assert len(items) == 3
-        removed = _tool_result(_tool(client, write_access, "delete_shopping_item", {"item_id": items[0]["id"]}))
-        assert [item["id"] for item in removed["deletedItems"]] == [items[0]["id"]]
+        assert len(items) == 4
+        checked = _tool_result(
+            _tool(
+                client,
+                write_access,
+                "update_shopping_items",
+                {"items": [{"item_id": item["id"], "checked": True} for item in items[:3]]},
+            )
+        )
+        assert len(checked["updated"]) == 3 and all(item["checked"] for item in checked["updated"])
+        # One unknown item stops the whole batch.
+        assert _tool(
+            client,
+            write_access,
+            "update_shopping_items",
+            {"items": [{"item_id": items[3]["id"], "checked": True}, {"item_id": str(uuid4()), "checked": True}]},
+        ).json()["result"]["isError"]
+        assert _tool(
+            client,
+            write_access,
+            "update_shopping_items",
+            {"items": [{"item_id": items[3]["id"], "checked": True}, {"item_id": items[3]["id"], "checked": False}]},
+        ).json()["result"]["isError"]
+        items = _tool_result(_tool(client, write_access, "get_shopping_list", {"list_id": new_list_id}))["listItems"]
+        assert [item["checked"] for item in items] == [True, True, True, False]
+        unlinked = _tool_result(
+            _tool(
+                client, write_access, "update_shopping_items", {"items": [{"item_id": items[3]["id"], "unit_id": ""}]}
+            )
+        )
+        assert unlinked["updated"][0]["unitId"] is None and unlinked["updated"][0]["foodId"] == food_id
+        removed = _tool_result(
+            _tool(client, write_access, "delete_shopping_items", {"item_ids": [items[2]["id"], items[3]["id"]]})
+        )
+        assert sorted(removed["deleted"]) == sorted([items[2]["id"], items[3]["id"]])
         _tool_result(_tool(client, write_access, "set_all_shopping_items_checked", {"list_id": new_list_id}))
         items = _tool_result(_tool(client, write_access, "get_shopping_list", {"list_id": new_list_id}))["listItems"]
         assert len(items) == 2 and all(item["checked"] for item in items)
         _tool_result(
-            _tool(client, write_access, "set_shopping_item_checked", {"item_id": items[0]["id"], "checked": False})
+            _tool(
+                client,
+                write_access,
+                "update_shopping_items",
+                {"items": [{"item_id": items[0]["id"], "checked": False}]},
+            )
         )
         cleared = _tool_result(_tool(client, write_access, "clear_checked_shopping_items", {"list_id": new_list_id}))
         assert [item["id"] for item in cleared["deletedItems"]] == [items[1]["id"]]
@@ -437,18 +521,138 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         assert _tool(
             client, write_access, "set_recipe_image_from_url", {"slug_or_id": recipe["id"], "image_url": " "}
         ).json()["result"]["isError"]
-        meal = _tool_result(
+        # Foods and units are found in one call, by name, plural, abbreviation, or alias.
+        found_foods = _tool_result(
+            _tool(client, write_access, "list_foods", {"search": ["mcp plain flour", "MCP flo", "no such food"]})
+        )["results"]
+        assert found_foods[0]["matches"][0]["id"] == food_id and found_foods[0]["matches"][0]["exact"]
+        assert found_foods[1]["matches"][0]["id"] == food_id and not found_foods[1]["matches"][0]["exact"]
+        assert found_foods[2]["matches"] == []
+        assert any(
+            item["id"] == food_id
+            for item in _tool_result(_tool(client, write_access, "list_foods", {"per_page": 100}))["items"]
+        )
+        found_units = _tool_result(_tool(client, write_access, "list_units", {"search": ["mcpc", "MCP cups"]}))[
+            "results"
+        ]
+        assert all(result["matches"][0]["id"] == unit_id and result["matches"][0]["exact"] for result in found_units)
+
+        # Ingredient rows change in place and keep their text and their links to steps.
+        parsed_slug = client.post("/api/recipes", json={"name": "MCP ingredient recipe"}, headers=mealie_auth).json()
+        parsed = client.get(f"/api/recipes/{parsed_slug}", headers=mealie_auth).json()
+        flour_ref, salt_ref = str(uuid4()), str(uuid4())
+        parsed["recipeIngredient"] = [
+            {"referenceId": flour_ref, "note": "2 cups plain flour", "quantity": 0},
+            {"referenceId": salt_ref, "note": "a pinch of salt", "originalText": "a pinch of salt", "quantity": 0},
+        ]
+        parsed["recipeInstructions"] = [
+            {
+                "id": str(uuid4()),
+                "text": "Mix.",
+                "ingredientReferences": [{"referenceId": flour_ref}, {"referenceId": salt_ref}],
+            }
+        ]
+        assert client.put(f"/api/recipes/{parsed_slug}", json=parsed, headers=mealie_auth).status_code == 200
+        foods_before = client.get("/api/foods", params={"perPage": -1}, headers=mealie_auth).json()["total"]
+        rows = _tool_result(
             _tool(
                 client,
                 write_access,
-                "add_meal_plan_entry",
-                {"date": datetime.now(UTC).date().isoformat(), "title": "MCP dinner"},
+                "update_recipe_ingredients",
+                {
+                    "slug_or_id": parsed_slug,
+                    "ingredients": [
+                        {"reference_id": flour_ref, "quantity": 2, "unit_id": unit_id, "food_id": food_id, "note": ""},
+                        {"reference_id": salt_ref, "note": "to taste"},
+                    ],
+                },
             )
-        )
-        _tool_result(
-            _tool(client, write_access, "update_meal_plan_entry", {"entry_id": meal["id"], "title": "MCP supper"})
-        )
-        _tool_result(_tool(client, write_access, "list_meal_plan"))
+        )["ingredients"]
+        assert [row["referenceId"] for row in rows] == [flour_ref, salt_ref]
+        stored_recipe = client.get(f"/api/recipes/{parsed_slug}", headers=mealie_auth).json()
+        flour, salt = stored_recipe["recipeIngredient"]
+        assert flour["food"]["id"] == food_id and flour["unit"]["id"] == unit_id and flour["quantity"] == 2
+        assert flour["originalText"] == "2 cups plain flour" and flour["note"] == ""
+        assert "MCP flour" in flour["display"]
+        assert salt["originalText"] == "a pinch of salt" and salt["note"] == "to taste"
+        assert stored_recipe["recipeInstructions"][0]["ingredientReferences"] == [
+            {"referenceId": flour_ref},
+            {"referenceId": salt_ref},
+        ]
+        assert client.get("/api/foods", params={"perPage": -1}, headers=mealie_auth).json()["total"] == foods_before
+        # One row that is not valid stops the whole change.
+        for bad_rows in (
+            [{"reference_id": salt_ref, "note": "Wrong"}, {"reference_id": str(uuid4()), "note": "Wrong"}],
+            [{"reference_id": salt_ref, "note": "Wrong"}, {"reference_id": flour_ref, "food_id": str(uuid4())}],
+            [{"reference_id": salt_ref, "note": "Wrong"}, {"reference_id": flour_ref}],
+            [{"reference_id": salt_ref, "note": "Wrong"}, {"reference_id": salt_ref, "note": "Wrong"}],
+        ):
+            assert _tool(
+                client, write_access, "update_recipe_ingredients", {"slug_or_id": parsed_slug, "ingredients": bad_rows}
+            ).json()["result"]["isError"], bad_rows
+        stored_recipe = client.get(f"/api/recipes/{parsed_slug}", headers=mealie_auth).json()
+        assert stored_recipe["recipeIngredient"][1]["note"] == "to taste"
+        unlinked_rows = _tool_result(
+            _tool(
+                client,
+                write_access,
+                "update_recipe_ingredients",
+                {"slug_or_id": parsed_slug, "ingredients": [{"reference_id": flour_ref, "food_id": "", "unit_id": ""}]},
+            )
+        )["ingredients"]
+        assert unlinked_rows[0]["food"] is None and unlinked_rows[0]["originalText"] == "2 cups plain flour"
+
+        today = datetime.now(UTC).date()
+        meals = _tool_result(
+            _tool(
+                client,
+                write_access,
+                "add_meal_plan_entries",
+                {
+                    "entries": [
+                        {"date": today.isoformat(), "title": "MCP dinner"},
+                        {
+                            "date": (today + timedelta(days=1)).isoformat(),
+                            "recipe_id": recipe["id"],
+                            "entry_type": "lunch",
+                        },
+                    ]
+                },
+            )
+        )["created"]
+        assert [meal["entryType"] for meal in meals] == ["dinner", "lunch"]
+        assert meals[1]["recipeId"] == recipe["id"]
+        before = _tool_result(_tool(client, write_access, "list_meal_plan"))["total"]
+        assert _tool(
+            client,
+            write_access,
+            "add_meal_plan_entries",
+            {
+                "entries": [
+                    {"date": today.isoformat(), "title": "Kept out"},
+                    {"date": today.isoformat(), "recipe_id": str(uuid4())},
+                ]
+            },
+        ).json()["result"]["isError"]
+        assert _tool_result(_tool(client, write_access, "list_meal_plan"))["total"] == before
+        changed = _tool_result(
+            _tool(
+                client,
+                write_access,
+                "update_meal_plan_entries",
+                {
+                    "entries": [
+                        {"entry_id": meals[0]["id"], "title": "MCP supper"},
+                        {"entry_id": meals[1]["id"], "recipe_id": "", "title": "Leftovers"},
+                    ]
+                },
+            )
+        )["updated"]
+        assert changed[0]["title"] == "MCP supper"
+        assert changed[1]["recipeId"] is None and changed[1]["title"] == "Leftovers"
+        assert _tool(
+            client, write_access, "update_meal_plan_entries", {"entries": [{"entry_id": meals[0]["id"]}]}
+        ).json()["result"]["isError"]
 
         with session_context() as session:
             access_row = session.query(McpToken).filter_by(token_hash=digest(write_access)).one()
@@ -507,6 +711,12 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
             {"slug_or_id": other_slug, "image_url": "https://example.com/image.png"},
         ).json()["result"]["isError"]
         other_stored = client.get(f"/api/recipes/{other_slug}", headers=other_auth).json()
+        assert _tool(
+            client,
+            write_access,
+            "update_recipe_ingredients",
+            {"slug_or_id": other_slug, "ingredients": [{"reference_id": str(uuid4()), "note": "Wrong"}]},
+        ).json()["result"]["isError"]
         assert other_stored["image"] is None
         other_meal = client.post(
             "/api/households/mealplans",
@@ -517,18 +727,29 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         other_meal_id = other_meal.json()["id"]
         plans = _tool_result(_tool(client, write_access, "list_meal_plan"))
         assert all(item["id"] != other_meal_id for item in plans["items"])
-        assert _tool(
-            client, write_access, "update_meal_plan_entry", {"entry_id": other_meal_id, "title": "Wrong"}
-        ).json()["result"]["isError"]
+        mixed_meals = _tool(
+            client,
+            write_access,
+            "update_meal_plan_entries",
+            {
+                "entries": [
+                    {"entry_id": meals[0]["id"], "title": "Wrong"},
+                    {"entry_id": other_meal_id, "title": "Wrong"},
+                ]
+            },
+        )
+        assert mixed_meals.json()["result"]["isError"]
+        plans = _tool_result(_tool(client, write_access, "list_meal_plan"))
+        assert all(item["title"] != "Wrong" for item in plans["items"])
         other_list = client.post("/api/households/shopping/lists", json={"name": "Other list"}, headers=other_auth)
         assert other_list.status_code == 201
         other_list_id = other_list.json()["id"]
         lists = _tool_result(_tool(client, write_access, "list_shopping_lists"))
         assert all(item["id"] != other_list_id for item in lists["items"])
         assert _tool(client, write_access, "get_shopping_list", {"list_id": other_list_id}).json()["result"]["isError"]
-        assert _tool(client, write_access, "add_shopping_item", {"list_id": other_list_id, "note": "Wrong"}).json()[
-            "result"
-        ]["isError"]
+        assert _tool(
+            client, write_access, "add_shopping_items", {"list_id": other_list_id, "items": [{"note": "Wrong"}]}
+        ).json()["result"]["isError"]
         other_item = client.post(
             "/api/households/shopping/items",
             json={"shopping_list_id": other_list_id, "note": "Other milk", "quantity": 1},
@@ -536,20 +757,24 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         )
         assert other_item.status_code == 201, other_item.text
         other_item_id = other_item.json()["createdItems"][0]["id"]
-        assert _tool(client, write_access, "update_shopping_item", {"item_id": other_item_id, "note": "Wrong"}).json()[
-            "result"
-        ]["isError"]
-        assert _tool(
-            client, write_access, "set_shopping_item_checked", {"item_id": other_item_id, "checked": True}
-        ).json()["result"]["isError"]
+        own_item_id = _tool_result(_tool(client, write_access, "get_shopping_list", {"list_id": list_id}))["listItems"][
+            0
+        ]["id"]
         for name, arguments in (
-            ("delete_shopping_item", {"item_id": other_item_id}),
+            ("update_shopping_items", {"items": [{"item_id": other_item_id, "note": "Wrong"}]}),
+            (
+                "update_shopping_items",
+                {"items": [{"item_id": own_item_id, "note": "Wrong"}, {"item_id": other_item_id, "checked": True}]},
+            ),
+            ("delete_shopping_items", {"item_ids": [own_item_id, other_item_id]}),
             ("set_all_shopping_items_checked", {"list_id": other_list_id}),
             ("clear_checked_shopping_items", {"list_id": other_list_id}),
             ("rename_shopping_list", {"list_id": other_list_id, "name": "Wrong"}),
         ):
             assert _tool(client, write_access, name, arguments).json()["result"]["isError"], name
         assert client.get(f"/api/households/shopping/items/{other_item_id}", headers=other_auth).status_code == 200
+        own_item = client.get(f"/api/households/shopping/items/{own_item_id}", headers=mealie_auth)
+        assert own_item.status_code == 200 and own_item.json()["note"] != "Wrong"
         other_connection = client.put(connection_url, json={"scopes": ["recipes:write"]}, headers=other_auth)
         assert other_connection.status_code == 404
 
