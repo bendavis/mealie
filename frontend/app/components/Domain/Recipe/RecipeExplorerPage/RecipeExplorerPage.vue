@@ -1,21 +1,24 @@
 <template>
-  <v-container
-    fluid
-    class="px-0"
-  >
-    <RecipeExplorerPageSearch
-      ref="searchComponent"
-      @ready="onSearchReady"
+  <div class="mise-explorer-container">
+    <RecipeAtMentionBar
+      v-model:view-mode="viewMode"
+      v-model:active-filter="quickFilter"
+      v-model:search-query="composerSearch"
+      v-model:show-filters="showAdvancedFilters"
+      :want-to-try-count="wantToTryIds.size"
     />
-    <v-divider />
-    <v-container class="mt-4 px-md-6 pb-16">
-      <RecipeAtMentionBar
-        v-model:view-mode="viewMode"
-        v-model:active-filter="quickFilter"
-        v-model:search-query="composerSearch"
-        :want-to-try-count="wantToTryIds.size"
-      />
 
+    <div
+      v-show="showAdvancedFilters"
+      class="mise-advanced-filters mb-4"
+    >
+      <RecipeExplorerPageSearch
+        ref="searchComponent"
+        @ready="onSearchReady"
+      />
+    </div>
+
+    <div class="pb-16">
       <RecipeTableView
         v-if="ready && viewMode === 'table'"
         :recipes="displayedRecipes"
@@ -33,7 +36,6 @@
 
       <RecipeCardSection
         v-else-if="ready"
-        class="mt-n2"
         :icon="$globals.icons.silverwareForkKnife"
         :title="$t('general.recipes')"
         :recipes="displayedRecipes"
@@ -43,8 +45,8 @@
         @replace-recipes="replaceRecipes"
         @append-recipes="appendRecipes"
       />
-    </v-container>
-  </v-container>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -69,6 +71,7 @@ const searchComponent = ref<InstanceType<typeof RecipeExplorerPageSearch>>();
 const viewMode = ref<MiseRecipeViewMode>("cards");
 const quickFilter = ref<MiseQuickFilter>(null);
 const composerSearch = ref("");
+const showAdvancedFilters = ref(false);
 const wantToTryIds = ref<Set<string>>(new Set());
 
 const searchQuery = computed(() => {
@@ -167,6 +170,38 @@ function onSearchReady() {
 }
 
 function onItemSelected(item: any, urlPrefix: string) {
+  showAdvancedFilters.value = true;
   searchComponent.value?.filterItems(item, urlPrefix);
 }
 </script>
+
+<style scoped>
+.mise-explorer-container {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+@media (max-width: 780px) {
+  .mise-explorer-container {
+    padding: 0 16px;
+  }
+}
+
+.mise-advanced-filters {
+  border: 1px solid var(--mise-border);
+  border-radius: 10px;
+  background: var(--mise-surface);
+  padding: 12px 14px 0;
+}
+
+.mise-advanced-filters :deep(.search-container) {
+  padding-bottom: 12px !important;
+}
+
+.mise-advanced-filters :deep(.search-box) {
+  max-width: 100% !important;
+  width: 100% !important;
+  padding: 0 !important;
+}
+</style>

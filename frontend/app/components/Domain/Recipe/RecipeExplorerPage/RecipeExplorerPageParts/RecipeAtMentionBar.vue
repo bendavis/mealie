@@ -52,20 +52,34 @@
         </div>
       </div>
 
-      <div class="mise-view-switcher">
+      <div class="d-flex align-center ga-2">
         <button
-          v-for="mode in viewModes"
-          :key="mode.id"
           type="button"
-          class="mise-view-btn"
-          :class="{ 'mise-view-btn--active': viewMode === mode.id }"
-          @click="$emit('update:viewMode', mode.id)"
+          class="mise-filter-toggle"
+          :class="{ 'mise-filter-toggle--active': showFilters }"
+          @click="$emit('update:showFilters', !showFilters)"
         >
-          <v-icon size="15">
-            {{ mode.icon }}
+          <v-icon size="14">
+            {{ $globals.icons.filter }}
           </v-icon>
-          <span class="d-none d-sm-inline">{{ mode.label }}</span>
+          <span class="d-none d-sm-inline">Filters & Sort</span>
         </button>
+
+        <div class="mise-view-switcher">
+          <button
+            v-for="mode in viewModes"
+            :key="mode.id"
+            type="button"
+            class="mise-view-btn"
+            :class="{ 'mise-view-btn--active': viewMode === mode.id }"
+            @click="$emit('update:viewMode', mode.id)"
+          >
+            <v-icon size="15">
+              {{ mode.icon }}
+            </v-icon>
+            <span class="d-none d-sm-inline">{{ mode.label }}</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -101,17 +115,20 @@ interface Props {
   activeFilter: MiseQuickFilter;
   wantToTryCount?: number;
   searchQuery?: string;
+  showFilters?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   wantToTryCount: 0,
   searchQuery: "",
+  showFilters: false,
 });
 
 const emit = defineEmits<{
   "update:viewMode": [mode: MiseRecipeViewMode];
   "update:activeFilter": [filter: MiseQuickFilter];
   "update:searchQuery": [q: string];
+  "update:showFilters": [val: boolean];
 }>();
 
 const composerText = ref(props.searchQuery);
@@ -357,6 +374,27 @@ const viewModes = [
   border-radius: 999px;
   font-size: 10px;
   background: var(--mise-surface-2);
+}
+
+.mise-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--mise-border-strong);
+  background: var(--mise-surface);
+  color: var(--mise-text-muted);
+  cursor: pointer;
+}
+
+.mise-filter-toggle--active {
+  border-color: var(--mise-accent);
+  background: var(--mise-primary-soft);
+  color: var(--mise-accent);
+  font-weight: 600;
 }
 
 .mise-view-switcher {
