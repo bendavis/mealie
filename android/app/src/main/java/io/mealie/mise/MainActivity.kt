@@ -5,10 +5,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import io.mealie.mise.ui.MiseApp
+import io.mealie.mise.ui.MiseViewModel
 import io.mealie.mise.ui.theme.MiseTheme
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: MiseViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -21,7 +25,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MiseTheme {
-                MiseApp(sharedImportUrl = sharedUrl)
+                MiseApp(viewModel = viewModel, sharedImportUrl = sharedUrl)
             }
         }
     }
