@@ -29,8 +29,17 @@
       </v-toolbar>
 
       <div class="px-4 pt-3">
-        <div class="text-subtitle-2">
-          {{ target }}
+        <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-1">
+          <div class="text-subtitle-2">
+            {{ target }}
+          </div>
+          <input
+            v-if="!endDate"
+            v-model="selectedDateIso"
+            type="date"
+            class="meal-date-input"
+            aria-label="Select date for meal plan"
+          >
         </div>
         <v-chip-group v-model="entryType" mandatory selected-class="text-primary" class="py-1">
           <v-chip
@@ -122,6 +131,7 @@ const search = useRecipeSearch(api);
 
 // The meal type stays as picked for the next day added, within one visit to the planner
 const entryType = ref<PlanEntryType>("dinner");
+const selectedDateIso = ref(props.date ? format(props.date, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd"));
 const highlighted = ref(-1);
 const field = ref<{ focus: () => void } | null>(null);
 /** Recipes added while the dialog is open, with the meal type they were added as */
@@ -129,15 +139,17 @@ const added = reactive(new Map<string, string>());
 const adding = reactive(new Set<string>());
 
 const target = computed(() => {
-  if (!props.date) return "";
-  if (props.endDate) {
+  if (props.endDate && props.date) {
     return `${i18n.t("meal-plan.whole-week")} · ${i18n.d(props.date, "short")} - ${i18n.d(props.endDate, "short")}`;
   }
-  return new Intl.DateTimeFormat(i18n.locale.value, { weekday: "long", month: "long", day: "numeric" }).format(props.date);
+  const activeDate = selectedDateIso.value ? new Date(`${selectedDateIso.value}T12:00:00`) : props.date;
+  if (!activeDate || Number.isNaN(activeDate.getTime())) return "";
+  return new Intl.DateTimeFormat(i18n.locale.value, { weekday: "long", month: "long", day: "numeric" }).format(activeDate);
 });
 
 watch(dialog, async (open) => {
   if (open) {
+    selectedDateIso.value = props.date ? format(props.date, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd");
     added.clear();
     highlighted.value = -1;
     search.query.value = "";
@@ -167,11 +179,12 @@ function addHighlighted() {
 }
 
 async function add(recipe: RecipeSummary) {
-  if (!props.date || !recipe.id || adding.has(recipe.id)) return;
+  const dateStr = props.endDate && props.date ? format(props.date, "yyyy-MM-dd") : selectedDateIso.value;
+  if (!dateStr || !recipe.id || adding.has(recipe.id)) return;
   adding.add(recipe.id);
   try {
     const { data } = await api.mealplans.createOne({
-      date: format(props.date, "yyyy-MM-dd"),
+      date: dateStr,
       endDate: props.endDate ? format(props.endDate, "yyyy-MM-dd") : null,
       entryType: entryType.value,
       title: "",
@@ -198,12 +211,30 @@ function addNote() {
 </script>
 
 <style scoped>
+.meal-date-input {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: transparent;
+  color: inherit;
+  font-size: 0.85rem;
+}
+
 .results {
   max-height: min(60vh, 560px);
   overflow-y: auto;
 }
 
 @media (max-width: 599.98px) {
+  .meal-date-input {
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+    background: transparent;
+    color: inherit;
+    font-size: 0.85rem;
+  }
+
   .results {
     max-height: none;
     flex-grow: 1;

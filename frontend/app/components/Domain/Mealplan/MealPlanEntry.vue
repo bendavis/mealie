@@ -67,117 +67,57 @@
     </div>
   </div>
 
-  <v-menu
+  <div
     v-else
-    v-model="open"
-    :close-on-content-click="false"
-    location="bottom"
-    max-width="340"
+    class="meal-wrap"
+    :class="[`meal-wrap--${density}`, { 'meal--past': past }]"
   >
-    <template #activator="{ props: menuProps }">
-      <button
-        type="button"
-        class="meal"
-        :class="[`meal--${density}`, { 'meal--past': past }]"
-        :title="name"
-        v-bind="menuProps"
-      >
-        <span class="meal-image" :class="{ 'meal-image--empty': !imageUrl }">
-          <img v-if="imageUrl" :src="imageUrl" alt="" loading="lazy" @error="imageFailed = true">
-          <v-icon v-else-if="!meal.recipe" :icon="$globals.icons.noteTextOutline" size="small" />
-          <span v-else class="meal-initial" aria-hidden="true">{{ initial }}</span>
-        </span>
-        <span v-if="density === 'thumb'" class="d-sr-only">{{ name }}</span>
-        <span v-else class="meal-text">
-          <span class="meal-name">{{ name }}</span>
-          <span v-if="density === 'tile' && meal.entryType" class="meal-type">{{ entryTypeText }}</span>
-        </span>
-      </button>
-    </template>
-
-    <v-card :class="{ 'meal--past': past }">
-      <v-img v-if="imageUrl" :src="largeImageUrl" height="140" cover class="meal-details-image" />
-      <v-card-item>
-        <v-card-title class="text-wrap">
-          {{ name }}
-        </v-card-title>
-        <v-card-subtitle>{{ dateText }}</v-card-subtitle>
-      </v-card-item>
-      <v-card-text v-if="!meal.recipe && meal.text" class="pb-0">
-        {{ meal.text }}
-      </v-card-text>
-      <v-card-text class="d-flex flex-wrap align-center ga-2">
-        <v-menu v-if="meal.entryType">
-          <template #activator="{ props: typeProps }">
-            <v-chip
-              v-bind="typeProps"
-              label
-              size="small"
-              color="accent"
-              variant="elevated"
-              :prepend-icon="$globals.icons.tags"
-            >
-              {{ entryTypeText }}
-            </v-chip>
-          </template>
-          <v-list density="compact">
-            <v-list-item
-              v-for="option in planTypeOptions"
-              :key="option.value"
-              :active="option.value === meal.entryType"
-              @click="calendar.actions.setType(meal, option.value)"
-            >
-              <v-list-item-title>{{ option.text }}</v-list-item-title>
-            </v-list-item>
-          </v-list>
-        </v-menu>
-        <MealPlanScaleControl v-if="meal.recipe" class="ms-auto" :meal="meal" :actions="calendar.actions" />
-      </v-card-text>
-      <v-card-actions class="flex-wrap">
-        <v-btn v-if="recipeRoute" :to="recipeRoute" color="primary" variant="flat" :prepend-icon="$globals.icons.primary">
-          {{ $t("meal-plan.open-recipe") }}
-        </v-btn>
-        <v-btn v-if="meal.endDate" color="primary" :prepend-icon="$globals.icons.potSteam" @click="cookToday">
-          {{ $t("meal-plan.cooking-it-today") }}
-        </v-btn>
-        <v-btn
-          v-if="meal.recipe"
-          :color="isCooked ? 'success' : undefined"
-          :variant="isCooked ? 'tonal' : 'outlined'"
-          size="small"
-          :prepend-icon="isCooked ? $miseIcons.checkCircle : $miseIcons.checkCircleOutline"
-          :loading="markingCooked"
-          @click="toggleCooked"
-        >
-          {{ isCooked ? "Cooked" : "Cooked?" }}
-        </v-btn>
-        <v-spacer />
-        <v-btn
-          :icon="$globals.icons.calendarEdit"
-          :aria-label="$t('meal-plan.edit-meal-plan')"
-          :title="$t('meal-plan.edit-meal-plan')"
-          variant="text"
-          @click="open = false; calendar.editMeal(meal)"
-        />
-        <v-btn
-          v-if="meal.recipe && meal.entryType"
-          :icon="$globals.icons.diceMultiple"
-          :aria-label="$t('meal-plan.randomize-recipe')"
-          :title="$t('meal-plan.randomize-recipe')"
-          variant="text"
-          @click="randomize"
-        />
-        <v-btn
-          :icon="$globals.icons.delete"
-          :aria-label="$t('meal-plan.remove-from-plan')"
-          :title="$t('meal-plan.remove-from-plan')"
-          variant="text"
-          color="error"
-          @click="remove"
-        />
-      </v-card-actions>
-    </v-card>
-  </v-menu>
+    <NuxtLink
+      v-if="recipeRoute"
+      :to="recipeRoute"
+      class="meal"
+      :class="`meal--${density}`"
+      :title="name"
+    >
+      <span class="meal-image" :class="{ 'meal-image--empty': !imageUrl }">
+        <img v-if="imageUrl" :src="imageUrl" alt="" loading="lazy" @error="imageFailed = true">
+        <span v-else class="meal-initial" aria-hidden="true">{{ initial }}</span>
+      </span>
+      <span v-if="density === 'thumb'" class="d-sr-only">{{ name }}</span>
+      <span v-else class="meal-text">
+        <span class="meal-name">{{ name }}</span>
+        <span v-if="density === 'tile' && meal.entryType" class="meal-type">{{ entryTypeText }}</span>
+      </span>
+    </NuxtLink>
+    <button
+      v-else
+      type="button"
+      class="meal"
+      :class="`meal--${density}`"
+      :title="name"
+      @click="calendar.editMeal(meal)"
+    >
+      <span class="meal-image" :class="{ 'meal-image--empty': !imageUrl }">
+        <v-icon :icon="$globals.icons.noteTextOutline" size="small" />
+      </span>
+      <span v-if="density === 'thumb'" class="d-sr-only">{{ name }}</span>
+      <span v-else class="meal-text">
+        <span class="meal-name">{{ name }}</span>
+        <span v-if="density === 'tile' && meal.entryType" class="meal-type">{{ entryTypeText }}</span>
+      </span>
+    </button>
+    <button
+      v-if="density !== 'thumb'"
+      type="button"
+      class="meal-remove"
+      :class="`meal-remove--${density}`"
+      :aria-label="$t('meal-plan.remove-from-plan')"
+      :title="$t('meal-plan.remove-from-plan')"
+      @click.stop.prevent="remove"
+    >
+      ×
+    </button>
+  </div>
   <MealPlanCookedCheckInDialog
     v-model="checkInOpen"
     :recipe-name="meal.recipe?.name || name"
@@ -187,13 +127,13 @@
 </template>
 
 <script setup lang="ts">
-import { format, parseISO } from "date-fns";
+import { format } from "date-fns";
 import MealPlanScaleControl from "~/components/Domain/Mealplan/MealPlanScaleControl.vue";
 import MealPlanCookedCheckInDialog from "~/components/Domain/Mealplan/MealPlanCookedCheckInDialog.vue";
 import RecipeCardMobile from "~/components/Domain/Recipe/RecipeCardMobile.vue";
 import { useUserApi } from "~/composables/api";
 import { useStaticRoutes } from "~/composables/api/static-routes";
-import { getEntryTypeText, usePlanTypeOptions } from "~/composables/use-group-mealplan";
+import { getEntryTypeText } from "~/composables/use-group-mealplan";
 import type { MealDensity } from "~/composables/use-mealplan-calendar";
 import { useMealPlanCalendar } from "~/composables/use-mealplan-calendar";
 import type { PlanEntryOut } from "~/lib/api/types/meal-plan";
@@ -210,11 +150,9 @@ const api = useUserApi();
 const i18n = useI18n();
 const auth = useMealieAuth();
 const route = useRoute();
-const { recipeSmallImage, recipeImage } = useStaticRoutes();
-const planTypeOptions = usePlanTypeOptions();
+const { recipeSmallImage } = useStaticRoutes();
 const { $globals } = useNuxtApp();
 
-const open = ref(false);
 const imageFailed = ref(false);
 
 const name = computed(() => props.meal.recipe?.name ?? props.meal.title ?? "");
@@ -225,12 +163,6 @@ const imageUrl = computed(() => {
   const recipe = props.meal.recipe;
   if (!recipe?.image || imageFailed.value) return "";
   return recipeSmallImage(recipe.id!, recipe.image);
-});
-const largeImageUrl = computed(() => props.meal.recipe ? recipeImage(props.meal.recipe.id!, props.meal.recipe.image) : "");
-
-const dateText = computed(() => {
-  const start = i18n.d(parseISO(props.meal.date), "short");
-  return props.meal.endDate ? `${start} - ${i18n.d(parseISO(props.meal.endDate), "short")}` : start;
 });
 
 const recipeRoute = computed(() => {
@@ -260,7 +192,6 @@ const cardMenuItems = computed(() => [
 ]);
 
 function remove() {
-  open.value = false;
   calendar.actions.deleteOne(props.meal.id);
 }
 
@@ -316,7 +247,6 @@ function cookToday() {
 async function randomize() {
   const meal = props.meal;
   if (!meal.entryType) return;
-  open.value = false;
 
   // Create the new random entry first, so a failure here doesn't lose the current entry
   const { data: created } = await api.mealplans.setRandom({
@@ -333,6 +263,22 @@ async function randomize() {
 </script>
 
 <style scoped>
+.meal-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.meal-wrap--tile {
+  width: 100%;
+}
+
+.meal-wrap--line {
+  width: 100%;
+}
+
 .meal {
   display: flex;
   align-items: center;
@@ -346,7 +292,42 @@ async function randomize() {
   color: inherit;
   font: inherit;
   text-align: start;
+  text-decoration: none;
   cursor: pointer;
+}
+
+.meal-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(var(--v-theme-surface), 0.85);
+  color: rgba(var(--v-theme-on-surface), 0.7);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.meal-remove:hover {
+  background: rgb(var(--v-theme-error));
+  color: #fff;
+}
+
+.meal-remove--tile {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  background: rgba(15, 17, 21, 0.72);
+  color: #fff;
+}
+
+.meal-remove--line {
+  margin-left: 2px;
 }
 
 .meal:hover,
