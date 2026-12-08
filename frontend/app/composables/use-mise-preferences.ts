@@ -22,22 +22,27 @@ export function useMisePreferences() {
   const railCollapsed = _railCollapsed;
   const navLayout = _navLayout;
 
+  // Capture Vuetify theme synchronously during setup() so click handlers can update it live
+  let vuetifyTheme: ReturnType<typeof useTheme> | null = null;
+  try {
+    vuetifyTheme = useTheme();
+  }
+  catch {
+    vuetifyTheme = null;
+  }
+
   function applyAccent(val: MiseAccent = accent.value) {
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-accent", val);
     }
-    try {
-      const theme = useTheme();
-      const preset = MISE_ACCENTS[val] || MISE_ACCENTS.persimmon;
-      if (theme.themes.value.light) {
-        theme.themes.value.light.colors.primary = preset.light;
+    const preset = MISE_ACCENTS[val] || MISE_ACCENTS.persimmon;
+    if (vuetifyTheme) {
+      if (vuetifyTheme.themes.value.light) {
+        vuetifyTheme.themes.value.light.colors.primary = preset.light;
       }
-      if (theme.themes.value.dark) {
-        theme.themes.value.dark.colors.primary = preset.dark;
+      if (vuetifyTheme.themes.value.dark) {
+        vuetifyTheme.themes.value.dark.colors.primary = preset.dark;
       }
-    }
-    catch {
-      // Safe when called outside Vuetify setup context (e.g. unit tests)
     }
   }
 

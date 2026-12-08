@@ -99,7 +99,8 @@ body,
 }
 
 // Crisp Swiss 1px surfaces instead of dated Material 2 heavy elevation
-.v-card {
+// Preserve explicitly colored cards (e.g. bg-primary, bg-secondary-darken-1 like "Serves 4")
+.v-card:not([class*="bg-"]) {
   background-color: var(--mise-surface) !important;
   border: 1px solid var(--mise-border) !important;
   box-shadow: var(--mise-shadow-sm) !important;
