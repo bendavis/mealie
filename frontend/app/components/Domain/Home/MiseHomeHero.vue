@@ -36,15 +36,32 @@
           TONIGHT'S DINNER
         </div>
         <template v-if="tonightMeal?.recipe">
-          <div class="mise-bento-title">
-            {{ tonightMeal.recipe.name }}
+          <div class="mise-tonight-row">
+            <div
+              v-if="tonightMeal.recipe.id"
+              class="mise-tonight-thumb"
+            >
+              <RecipeCardImage
+                :recipe-id="tonightMeal.recipe.id"
+                :slug="tonightMeal.recipe.slug"
+                :image-version="tonightMeal.recipe.image"
+                small
+                :height="80"
+                :min-height="80"
+              />
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="mise-bento-title">
+                {{ tonightMeal.recipe.name }}
+              </div>
+              <p
+                v-if="tonightMeal.recipe.description"
+                class="mise-bento-sub"
+              >
+                {{ tonightMeal.recipe.description }}
+              </p>
+            </div>
           </div>
-          <p
-            v-if="tonightMeal.recipe.description"
-            class="mise-bento-sub"
-          >
-            {{ tonightMeal.recipe.description }}
-          </p>
           <div class="d-flex align-center ga-2 mt-auto pt-4 flex-wrap">
             <v-btn
               color="primary"
@@ -132,70 +149,92 @@
         </div>
       </div>
 
-      <!-- Card 3: AI Copilot Quick-Ask -->
+      <!-- Card 3: Pantry Restock Radar -->
       <div class="mise-bento-card">
-        <div class="mise-card-eyebrow">
-          <v-icon
-            size="13"
-            color="primary"
+        <div class="d-flex align-center justify-space-between mb-2">
+          <div class="mise-card-eyebrow mb-0">
+            <v-icon
+              size="13"
+              color="primary"
+            >
+              {{ $miseIcons.fridgeOutline }}
+            </v-icon>
+            PANTRY RESTOCK RADAR
+          </div>
+          <NuxtLink
+            to="/household/pantry"
+            class="mise-bento-link"
           >
-            {{ $miseIcons.sparkles }}
-          </v-icon>
-          KITCHEN ASSISTANT
+            Pantry →
+          </NuxtLink>
         </div>
-        <form
-          class="mise-quick-ai-form"
-          @submit.prevent="askQuickAi(quickPrompt)"
-        >
-          <input
-            v-model="quickPrompt"
-            type="text"
-            class="mise-quick-ai-input"
-            placeholder="What can I cook with what's in my pantry?"
-            :disabled="aiLoading"
-          >
-          <v-btn
-            color="primary"
-            variant="flat"
-            size="small"
-            type="submit"
-            :loading="aiLoading"
-            :disabled="!quickPrompt.trim()"
-          >
-            Ask
-          </v-btn>
-        </form>
+
         <div
-          v-if="aiReply"
-          class="mise-quick-ai-reply mt-3"
+          v-if="lowPantryFoods.length === 0"
+          class="mise-pantry-ok"
         >
-          {{ aiReply }}
+          <div class="mise-bento-title">
+            All stocked
+          </div>
+          <p class="mise-bento-sub">
+            {{ totalPantryCount > 0 ? `All ${totalPantryCount} pantry staples are in stock. Mark items Low in Pantry or Cook Mode to see them here.` : "Add everyday staples to your Pantry to track what's running low." }}
+          </p>
+          <div class="mt-auto pt-3">
+            <v-btn
+              variant="outlined"
+              size="small"
+              block
+              :prepend-icon="$miseIcons.fridgeOutline"
+              to="/household/pantry"
+            >
+              Manage Pantry
+            </v-btn>
+          </div>
         </div>
-        <div
-          v-else
-          class="d-flex flex-wrap ga-1 mt-3"
-        >
-          <button
-            v-for="chip in ['What can I cook tonight?', 'Low pantry items', 'Smart fill my week']"
-            :key="chip"
-            type="button"
-            class="mise-quick-chip"
-            @click="askQuickAi(chip)"
-          >
-            {{ chip }}
-          </button>
-        </div>
+
+        <template v-else>
+          <div class="mise-list-switcher">
+            <div
+              v-for="food in lowPantryFoods.slice(0, 4)"
+              :key="food.id"
+              class="mise-pantry-row"
+            >
+              <span class="text-truncate font-weight-medium">{{ food.name }}</span>
+              <v-btn
+                size="x-small"
+                variant="tonal"
+                color="primary"
+                :disabled="restockedIds.has(food.id) || !shoppingLists.length"
+                @click="restockFood(food)"
+              >
+                {{ restockedIds.has(food.id) ? "Added ✓" : "+ List" }}
+              </v-btn>
+            </div>
+          </div>
+          <div class="mt-auto pt-3">
+            <v-btn
+              variant="outlined"
+              size="small"
+              block
+              :prepend-icon="$miseIcons.fridgeOutline"
+              to="/household/pantry"
+            >
+              View All Low ({{ lowPantryFoods.length }})
+            </v-btn>
+          </div>
+        </template>
       </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { useMiseAiApi } from "~/lib/api/user/mise-ai";
+import RecipeCardImage from "~/components/Domain/Recipe/RecipeCardImage.vue";
+import { useHouseholdPantry } from "~/composables/use-household-pantry";
 
 const auth = useMealieAuth();
 const route = useRoute();
-const aiApi = useMiseAiApi();
+const { pantryFoods } = useHouseholdPantry();
 
 const groupSlug = computed(() => (route.params.groupSlug as string) || auth.user.value?.groupSlug || "home");
 
@@ -203,30 +242,44 @@ const todayLabel = computed(() =>
   new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric" }).format(new Date()),
 );
 
-const tonightMeal = ref<{ recipe?: { name: string; slug: string; description?: string } | null } | null>(null);
+const tonightMeal = ref<{
+  recipe?: { id?: string; name: string; slug: string; image?: string | null; description?: string } | null;
+} | null>(null);
 const shoppingLists = ref<Array<{ id: string; name: string }>>([]);
 const wantToTryCount = ref(0);
-const lowPantryCount = ref(0);
+const pantryStatuses = ref<Record<string, "in_stock" | "low">>({});
+const restockedIds = ref<Set<string>>(new Set());
 const stats = ref<{ mealsCookedYtd: number; currentStreakDays: number; estimatedSavedUsd: number } | null>(null);
 
-const quickPrompt = ref("");
-const aiLoading = ref(false);
-const aiReply = ref("");
+const totalPantryCount = computed(() => pantryFoods.value.length);
+const lowPantryFoods = computed(() =>
+  pantryFoods.value.filter(f => pantryStatuses.value[f.id] === "low"),
+);
+const lowPantryCount = computed(() =>
+  Object.values(pantryStatuses.value).filter(s => s === "low").length,
+);
 
-async function askQuickAi(text: string) {
-  const clean = text.trim();
-  if (!clean || aiLoading.value) return;
-  quickPrompt.value = clean;
-  aiLoading.value = true;
+async function restockFood(food: { id: string; name: string }) {
+  const targetList = shoppingLists.value[0];
+  if (!targetList || !auth.loggedIn.value) return;
+  const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
   try {
-    const res = await aiApi.chat(clean, { routeName: "home" });
-    aiReply.value = res.reply;
+    await $fetch("/api/households/shopping/items", {
+      method: "POST",
+      body: {
+        shoppingListId: targetList.id,
+        foodId: food.id,
+        note: food.name,
+        quantity: 1,
+      },
+      headers,
+    });
+    const next = new Set(restockedIds.value);
+    next.add(food.id);
+    restockedIds.value = next;
   }
   catch {
-    aiReply.value = "Could not reach Kitchen Assistant.";
-  }
-  finally {
-    aiLoading.value = false;
+    // Non-blocking
   }
 }
 
@@ -235,7 +288,7 @@ async function loadHomeData() {
   const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
 
   const [todayRes, listsRes, wttRes, pantryRes, statsRes] = await Promise.allSettled([
-    $fetch<Array<{ entryType?: string; recipe?: { name: string; slug: string; description?: string } | null }>>(
+    $fetch<Array<{ entryType?: string; recipe?: { id?: string; name: string; slug: string; image?: string | null; description?: string } | null }>>(
       "/api/households/mealplans/today",
       { headers },
     ),
@@ -263,7 +316,7 @@ async function loadHomeData() {
     wantToTryCount.value = wttRes.value.length;
   }
   if (pantryRes.status === "fulfilled" && pantryRes.value?.statuses) {
-    lowPantryCount.value = Object.values(pantryRes.value.statuses).filter(s => s === "low").length;
+    pantryStatuses.value = pantryRes.value.statuses;
   }
   if (statsRes.status === "fulfilled" && statsRes.value) {
     stats.value = statsRes.value;
@@ -405,49 +458,35 @@ onMounted(loadHomeData);
   color: var(--mise-text-faint);
 }
 
-.mise-quick-ai-form {
+.mise-tonight-row {
   display: flex;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 12px;
 }
 
-.mise-quick-ai-input {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--mise-border-strong);
-  background: var(--mise-bg);
-  font-size: 13px;
-  color: var(--mise-text);
-  outline: none;
-}
-
-.mise-quick-ai-input:focus {
-  border-color: var(--mise-accent);
-}
-
-.mise-quick-chip {
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  border: 1px dashed var(--mise-border-strong);
-  background: transparent;
-  color: var(--mise-text-muted);
-  cursor: pointer;
-}
-
-.mise-quick-chip:hover {
-  border-style: solid;
-  color: var(--mise-text);
-}
-
-.mise-quick-ai-reply {
-  padding: 9px 11px;
+.mise-tonight-thumb {
+  width: 80px;
+  height: 80px;
   border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--mise-border);
+}
+
+.mise-pantry-ok {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.mise-pantry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 13px;
   background: var(--mise-surface-2);
-  font-size: 12.5px;
-  line-height: 1.45;
-  max-height: 92px;
-  overflow-y: auto;
 }
 </style>
