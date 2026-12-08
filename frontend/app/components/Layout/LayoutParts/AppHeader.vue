@@ -128,8 +128,12 @@ const groupSlug = computed(() => route.params.groupSlug as string || auth.user.v
 const routerLink = computed(() => groupSlug.value ? `/g/${groupSlug.value}` : "/");
 const domSearchDialog = ref<InstanceType<typeof RecipeDialogSearch> | null>(null);
 
+const emit = defineEmits<{
+  "open-command-palette": [];
+}>();
+
 function activateSearch() {
-  domSearchDialog.value?.open();
+  emit("open-command-palette");
 }
 
 function handleKeyEvent(e: KeyboardEvent) {

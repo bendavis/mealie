@@ -2,7 +2,7 @@
   <v-app dark>
     <TheSnackbar />
 
-    <AppHeader>
+    <AppHeader @open-command-palette="commandPaletteOpen = true">
       <v-btn
         icon
         size="small"
@@ -26,60 +26,19 @@
           <span class="d-none d-sm-inline">Ask AI</span>
           <kbd class="mise-kbd mise-mono d-none d-lg-inline-flex ml-1">⌘J</kbd>
         </v-btn>
-        <v-menu
+        <v-btn
           v-if="isOwnGroup"
-          location="bottom end"
+          color="primary"
+          variant="flat"
+          size="small"
+          class="mise-import-btn"
+          @click="importModalOpen = true"
         >
-          <template #activator="{ props }">
-            <v-btn
-              v-bind="props"
-              color="primary"
-              variant="flat"
-              size="small"
-              class="mise-import-btn"
-            >
-              <v-icon size="16">
-                {{ $globals.icons.createAlt }}
-              </v-icon>
-              <span class="d-none d-sm-inline ml-1">{{ $t("general.create") }}</span>
-            </v-btn>
-          </template>
-          <v-list
-            density="comfortable"
-            class="py-1"
-          >
-            <template v-for="(item, index) in createLinks">
-              <div
-                v-if="!item.hide"
-                :key="item.title"
-              >
-                <v-divider
-                  v-if="item.insertDivider"
-                  :key="index"
-                  class="mx-2 my-1"
-                />
-                <v-list-item
-                  v-if="!item.restricted || isOwnGroup"
-                  :to="item.to"
-                  exact
-                >
-                  <template #prepend>
-                    <v-icon
-                      size="22"
-                      :icon="item.icon"
-                    />
-                  </template>
-                  <v-list-item-title class="font-weight-medium text-body-2">
-                    {{ item.title }}
-                  </v-list-item-title>
-                  <v-list-item-subtitle class="text-caption">
-                    {{ item.subtitle }}
-                  </v-list-item-subtitle>
-                </v-list-item>
-              </div>
-            </template>
-          </v-list>
-        </v-menu>
+          <v-icon size="16">
+            {{ $globals.icons.createAlt }}
+          </v-icon>
+          <span class="d-none d-sm-inline ml-1">Import</span>
+        </v-btn>
       </template>
     </AppHeader>
 
@@ -165,6 +124,17 @@
     </v-main>
 
     <AppMobileNav :group-slug="groupSlug" />
+    <AppCommandPalette
+      v-model="commandPaletteOpen"
+      :group-slug="groupSlug"
+      @open-ai="aiAssistantOpen = true"
+      @open-import="importModalOpen = true"
+    />
+    <AppUnifiedImportDialog
+      v-if="isOwnGroup"
+      v-model="importModalOpen"
+      :group-slug="groupSlug"
+    />
     <AppAiAssistant
       v-if="isOwnGroup"
       v-model="aiAssistantOpen"
@@ -179,6 +149,7 @@ import { useGroupSelf } from "~/composables/use-groups";
 import { useCookbookPreferences } from "~/composables/use-users/preferences";
 import { useCookbookStore, usePublicCookbookStore } from "~/composables/store/use-cookbook-store";
 import type { CookBookOut } from "~/lib/api/types/cookbook";
+import { useMisePreferences } from "~/composables/use-mise-preferences";
 
 const i18n = useI18n();
 const { $globals } = useNuxtApp();
@@ -188,6 +159,10 @@ const { group } = useGroupSelf();
 
 const route = useRoute();
 const aiAssistantOpen = ref(false);
+const commandPaletteOpen = ref(false);
+const importModalOpen = ref(false);
+const { applyAccent } = useMisePreferences();
+onMounted(() => applyAccent());
 const groupSlug = computed(() => route.params.groupSlug as string || auth.user.value?.groupSlug || "");
 
 const cookbookPreferences = useCookbookPreferences();

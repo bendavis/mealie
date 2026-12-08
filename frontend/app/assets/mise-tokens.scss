@@ -51,6 +51,21 @@
   --mise-shadow-md: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
 
+[data-accent="cobalt"] {
+  --mise-accent: #2563EB;
+}
+.v-theme--dark[data-accent="cobalt"],
+[data-accent="cobalt"] .v-theme--dark {
+  --mise-accent: #60A5FA;
+}
+[data-accent="emerald"] {
+  --mise-accent: #059669;
+}
+.v-theme--dark[data-accent="emerald"],
+[data-accent="emerald"] .v-theme--dark {
+  --mise-accent: #34D399;
+}
+
 html,
 body,
 .v-application {
