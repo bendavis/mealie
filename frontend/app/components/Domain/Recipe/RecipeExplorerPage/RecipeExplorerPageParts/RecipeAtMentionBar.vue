@@ -29,10 +29,22 @@
           v-model="composerText"
           type="text"
           class="mise-composer-input"
-          placeholder="Filter recipes or type @ for tags (e.g. @want-to-try, @under30)..."
+          placeholder="Search recipes, ingredients, -exclude, or @tag..."
           @keydown.enter.prevent="onEnter"
           @keydown.backspace="onBackspace"
         >
+
+        <button
+          v-if="composerText || pinnedMentions.length"
+          type="button"
+          class="mise-clear-btn"
+          aria-label="Clear search"
+          @click="clearAll"
+        >
+          ×
+        </button>
+
+        <RecipeSearchTips />
 
         <!-- @ Autocomplete Dropdown -->
         <div
@@ -107,6 +119,7 @@
 
 <script setup lang="ts">
 import { MISE_ICONS } from "~/plugins/mise-icons";
+import RecipeSearchTips from "~/components/Domain/Recipe/RecipeSearchTips.vue";
 
 export type MiseRecipeViewMode = "cards" | "table" | "swipe";
 export type MiseQuickFilter = "want-to-try" | "under30" | "top-rated" | null;
@@ -159,11 +172,42 @@ const filteredSuggestions = computed(() => {
   );
 });
 
+function hasIncompleteSyntax(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  // Don't fire an invalid query while the user is mid-typing a lone "-" / "+" or unmatched quote
+  if (/(?:^|\s)[+-]$/.test(trimmed)) return true;
+  const quoteCount = (trimmed.match(/"/g) || []).length;
+  return quoteCount % 2 === 1;
+}
+
+function buildComposedQuery(raw: string): string {
+  const extraTerms = pinnedMentions.value.filter(m => !["want-to-try", "under30", "top-rated"].includes(m));
+  return [raw.trim(), ...extraTerms].filter(Boolean).join(" ");
+}
+
+watch(
+  () => props.searchQuery,
+  (val) => {
+    const incoming = val || "";
+    if (incoming !== buildComposedQuery(composerText.value)) {
+      composerText.value = incoming;
+    }
+  },
+);
+
 watch(composerText, (val) => {
-  if (!val.includes("@")) {
-    emit("update:searchQuery", val.trim());
-  }
+  if (val.includes("@")) return;
+  if (hasIncompleteSyntax(val)) return;
+  emit("update:searchQuery", buildComposedQuery(val));
 });
+
+function clearAll() {
+  composerText.value = "";
+  pinnedMentions.value = [];
+  emit("update:activeFilter", null);
+  emit("update:searchQuery", "");
+}
 
 function pinMention(id: string) {
   if (!pinnedMentions.value.includes(id)) {
@@ -288,6 +332,22 @@ const viewModes = [
   background: transparent;
   font-size: 13.5px;
   color: var(--mise-text);
+}
+
+.mise-clear-btn {
+  border: none;
+  background: transparent;
+  color: var(--mise-text-faint);
+  font-size: 17px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mise-clear-btn:hover {
+  color: var(--mise-text);
+  background: var(--mise-surface-2);
 }
 
 .mise-at-dropdown {
