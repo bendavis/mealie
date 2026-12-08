@@ -1,4 +1,4 @@
-import { useLocalStorage } from "@vueuse/core";
+import { ref } from "vue";
 
 export interface OpenRecipeTab {
   slug: string;
@@ -9,33 +9,63 @@ export interface OpenRecipeTab {
 
 const STORAGE_KEY = "mealie.mise.openRecipeTabs";
 
-// Shared singleton so AppRecipeTabBar, RecipePage, TableView, and SwipeDeck stay in sync
-let _sharedTabs: ReturnType<typeof useLocalStorage<OpenRecipeTab[]>> | null = null;
-
-function getSharedTabs() {
-  if (!_sharedTabs) {
-    _sharedTabs = useLocalStorage<OpenRecipeTab[]>(STORAGE_KEY, []);
+function loadInitialTabs(): OpenRecipeTab[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   }
-  return _sharedTabs;
+  catch {
+    return [];
+  }
+}
+
+const openTabs = ref<OpenRecipeTab[]>(loadInitialTabs());
+
+function persist() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(openTabs.value));
+  }
+  catch {
+    // Ignore storage quota errors
+  }
 }
 
 export function useRecipeTabs() {
-  const openTabs = getSharedTabs();
-
   function openTab(tab: OpenRecipeTab) {
-    const existing = openTabs.value.find(
+    const idx = openTabs.value.findIndex(
       t => t.slug === tab.slug && t.groupSlug === tab.groupSlug,
     );
-    if (existing) {
-      if (tab.name && tab.name !== tab.slug) {
-        existing.name = tab.name;
-      }
-      if (tab.imageUrl) {
-        existing.imageUrl = tab.imageUrl;
-      }
+    if (idx !== -1) {
+      const existing = openTabs.value[idx]!;
+      const updated: OpenRecipeTab = {
+        ...existing,
+        name: tab.name && tab.name !== tab.slug ? tab.name : existing.name,
+        imageUrl: tab.imageUrl || existing.imageUrl,
+      };
+      openTabs.value = openTabs.value.map((t, i) => (i === idx ? updated : t));
+      persist();
       return;
     }
     openTabs.value = [...openTabs.value, tab];
+    persist();
+  }
+
+  function updateTabMeta(slug: string, groupSlug: string, meta: { name?: string; imageUrl?: string }) {
+    const idx = openTabs.value.findIndex(
+      t => t.slug === slug && t.groupSlug === groupSlug,
+    );
+    if (idx === -1) return;
+    const existing = openTabs.value[idx]!;
+    openTabs.value = openTabs.value.map((t, i) =>
+      i === idx
+        ? { ...existing, name: meta.name || existing.name, imageUrl: meta.imageUrl || existing.imageUrl }
+        : t,
+    );
+    persist();
   }
 
   function closeTab(slug: string, groupSlug: string): OpenRecipeTab | null {
@@ -47,6 +77,7 @@ export function useRecipeTabs() {
     }
     const next = openTabs.value.filter((_, i) => i !== idx);
     openTabs.value = next;
+    persist();
     if (!next.length) {
       return null;
     }
@@ -57,6 +88,7 @@ export function useRecipeTabs() {
     openTabs.value = openTabs.value.filter(
       t => t.slug === slug && t.groupSlug === groupSlug,
     );
+    persist();
   }
 
   function closeLeft(slug: string, groupSlug: string) {
@@ -65,6 +97,7 @@ export function useRecipeTabs() {
     );
     if (idx > 0) {
       openTabs.value = openTabs.value.slice(idx);
+      persist();
     }
   }
 
@@ -74,16 +107,19 @@ export function useRecipeTabs() {
     );
     if (idx !== -1 && idx < openTabs.value.length - 1) {
       openTabs.value = openTabs.value.slice(0, idx + 1);
+      persist();
     }
   }
 
   function closeAll() {
     openTabs.value = [];
+    persist();
   }
 
   return {
     openTabs,
     openTab,
+    updateTabMeta,
     closeTab,
     closeOthers,
     closeLeft,
