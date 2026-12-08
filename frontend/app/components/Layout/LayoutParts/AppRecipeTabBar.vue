@@ -261,6 +261,10 @@ function handleCloseTab(tab: OpenRecipeTab) {
 }
 
 function handleCloseAll() {
+  const currentSlug = route.params.slug as string | undefined;
+  if (currentSlug) {
+    recentlyClosedSlug.value = currentSlug;
+  }
   const onRecipe = route.path.includes("/r/");
   closeAll();
   if (onRecipe) {
