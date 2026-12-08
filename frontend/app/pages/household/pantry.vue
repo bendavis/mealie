@@ -47,12 +47,32 @@
     />
 
     <v-alert
-      v-if="!filteredPantryFoods.length"
+      v-if="!pantryFoods.length"
       type="info"
       variant="tonal"
       density="compact"
     >
       {{ $t("household.pantry-empty") }}
+    </v-alert>
+
+    <v-alert
+      v-else-if="!filteredPantryFoods.length"
+      type="info"
+      variant="tonal"
+      density="compact"
+    >
+      <div class="d-flex align-center justify-space-between ga-3 flex-wrap">
+        <span>
+          {{ activeFilter === "low" ? "Nothing is marked Running Low right now." : "No pantry items match this filter." }}
+        </span>
+        <v-btn
+          size="x-small"
+          variant="outlined"
+          @click="activeFilter = 'all'"
+        >
+          Show All ({{ pantryFoods.length }})
+        </v-btn>
+      </div>
     </v-alert>
 
     <v-card
