@@ -3,11 +3,10 @@
     <div
       v-if="currentRecipe"
       class="mise-swipe-card"
+      :class="{ 'mise-swipe-card--dragging': dragging }"
       :style="dragStyle"
+      @dragstart.prevent
       @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerUp"
     >
       <div class="mise-swipe-media">
         <RecipeCardImage
@@ -243,10 +242,14 @@ async function scheduleTonight() {
 }
 
 function onPointerDown(e: PointerEvent) {
-  if ((e.target as HTMLElement)?.closest("button")) return;
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+  if ((e.target as HTMLElement)?.closest("button, a, input")) return;
   dragging.value = true;
   dragStartX.value = e.clientX;
   dragDelta.value = 0;
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
 }
 
 function onPointerMove(e: PointerEvent) {
@@ -254,16 +257,24 @@ function onPointerMove(e: PointerEvent) {
   dragDelta.value = e.clientX - dragStartX.value;
 }
 
+function detachPointerListeners() {
+  window.removeEventListener("pointermove", onPointerMove);
+  window.removeEventListener("pointerup", onPointerUp);
+  window.removeEventListener("pointercancel", onPointerUp);
+}
+
 function onPointerUp() {
   if (!dragging.value) return;
   dragging.value = false;
-  if (dragDelta.value > 95) {
+  detachPointerListeners();
+  const delta = dragDelta.value;
+  dragDelta.value = 0;
+  if (delta > 90) {
     wantToTry();
   }
-  else if (dragDelta.value < -95) {
+  else if (delta < -90) {
     pass();
   }
-  dragDelta.value = 0;
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -287,7 +298,10 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
-onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
+  detachPointerListeners();
+});
 </script>
 
 <style scoped>
@@ -304,6 +318,15 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   background: var(--mise-surface);
   touch-action: pan-y;
   cursor: grab;
+}
+
+.mise-swipe-card--dragging {
+  cursor: grabbing;
+}
+
+.mise-swipe-card :deep(img) {
+  -webkit-user-drag: none;
+  pointer-events: none;
 }
 
 .mise-swipe-media {
