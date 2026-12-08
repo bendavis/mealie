@@ -194,10 +194,12 @@ const ctxMenu = reactive<{ open: boolean; x: number; y: number; tab: OpenRecipeT
   tab: null,
 });
 
+const recentlyClosedSlug = ref<string | null>(null);
+
 const isRecipesIndex = computed(() => route.path === `/g/${props.groupSlug}` || route.path === `/g/${props.groupSlug}/`);
 
 function isTabActive(tab: OpenRecipeTab) {
-  return route.params.slug === tab.slug && route.params.groupSlug === tab.groupSlug;
+  return route.params.slug === tab.slug;
 }
 
 const activeTab = computed<OpenRecipeTab | null>(() => {
@@ -216,11 +218,15 @@ const ctxTabIndex = computed(() => {
 
 // Automatically track visited recipes into the tab strip
 watch(
-  () => [route.params.groupSlug, route.params.slug] as const,
-  ([gSlugRaw, slugRaw]) => {
+  () => [route.params.groupSlug, route.params.slug, route.path] as const,
+  ([gSlugRaw, slugRaw, path]) => {
     const slug = slugRaw as string | undefined;
-    const gSlug = gSlugRaw as string | undefined;
-    if (slug && gSlug && route.path.includes("/r/") && !route.path.includes("/r/create")) {
+    const gSlug = (gSlugRaw as string | undefined) || props.groupSlug;
+    if (recentlyClosedSlug.value && slug !== recentlyClosedSlug.value) {
+      recentlyClosedSlug.value = null;
+    }
+    if (slug && gSlug && path.includes("/r/") && !path.includes("/r/create")) {
+      if (slug === recentlyClosedSlug.value) return;
       const prettyName = slug
         .split("-")
         .map(w => w.charAt(0).toUpperCase() + w.slice(1))
@@ -236,15 +242,17 @@ watch(
 );
 
 function navigateToTab(tab: OpenRecipeTab) {
+  recentlyClosedSlug.value = null;
   router.push(`/g/${tab.groupSlug}/r/${tab.slug}`);
 }
 
 function handleCloseTab(tab: OpenRecipeTab) {
+  recentlyClosedSlug.value = tab.slug;
   const wasActive = isTabActive(tab);
   const fallback = closeTab(tab.slug, tab.groupSlug);
   if (wasActive) {
     if (fallback) {
-      navigateToTab(fallback);
+      router.push(`/g/${fallback.groupSlug}/r/${fallback.slug}`);
     }
     else {
       router.push(`/g/${props.groupSlug}`);
