@@ -281,14 +281,14 @@ onMounted(loadHomeData);
 
 <style scoped>
 .mise-home-wrap {
-  max-width: 1320px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 20px 24px 8px;
+  padding: 20px 24px 16px;
 }
 
 @media (max-width: 780px) {
   .mise-home-wrap {
-    padding: 14px 16px 4px;
+    padding: 14px 16px 12px;
   }
 }
 
