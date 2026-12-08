@@ -54,10 +54,14 @@
         type="button"
         class="mise-rtab__close"
         aria-label="Close tab"
+        title="Close tab"
         @mousedown.stop
         @click.stop.prevent="handleCloseTab(tab)"
       >
-        <v-icon size="13">
+        <v-icon
+          size="14"
+          class="mise-rtab__close-icon"
+        >
           {{ $globals.icons.close }}
         </v-icon>
       </button>
@@ -358,10 +362,13 @@ function popOutTab(tab: OpenRecipeTab) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  opacity: 0.6;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  border-radius: 5px;
+  opacity: 0.65;
   color: inherit;
   border: none;
   background: transparent;
@@ -372,6 +379,10 @@ function popOutTab(tab: OpenRecipeTab) {
     background: var(--mise-surface-2);
     color: var(--mise-primary);
   }
+}
+
+.mise-rtab__close-icon {
+  pointer-events: none;
 }
 
 .mise-tab-bar__actions {
