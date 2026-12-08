@@ -107,6 +107,8 @@
       </v-menu>
     </div>
 
+    <MealPlanUnassignedQueue @assigned="actions.refresh()" />
+
     <v-expand-transition>
       <v-card v-if="!sidebar && calendarOpen" variant="flat" border class="mb-3 d-flex justify-center">
         <MealPlanRangeCalendar
@@ -155,6 +157,7 @@ import type { PlannerSelection, PlannerView } from "~/composables/use-mealplan-r
 import { getLoadRange, isInRange, selectionFor, stepSelection, viewAt } from "~/composables/use-mealplan-range-calendar";
 import type { MealPlanCalendarView } from "~/composables/use-users/preferences";
 import MealPlanSmartFillDialog from "~/components/Domain/Mealplan/MealPlanSmartFillDialog.vue";
+import MealPlanUnassignedQueue from "~/components/Domain/Mealplan/MealPlanUnassignedQueue.vue";
 import { useUserMealPlanPreferences } from "~/composables/use-users/preferences";
 
 definePageMeta({

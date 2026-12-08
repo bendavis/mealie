@@ -145,6 +145,33 @@
         Start Over
       </v-btn>
     </div>
+
+    <!-- Live Queued to Plan Tray -->
+    <div
+      v-if="sessionQueued.length > 0"
+      class="mise-swipe-queue mt-4"
+    >
+      <div class="d-flex align-center justify-space-between ga-2 mb-2">
+        <span class="mise-queue-label">QUEUED TO PLAN ({{ sessionQueued.length }})</span>
+        <v-btn
+          color="primary"
+          variant="tonal"
+          size="x-small"
+          to="/household/mealplan/planner"
+        >
+          Assign Dates in Planner →
+        </v-btn>
+      </div>
+      <div class="d-flex flex-wrap ga-1">
+        <span
+          v-for="rec in sessionQueued"
+          :key="rec.id"
+          class="mise-swipe-pill"
+        >
+          {{ rec.name }}
+        </span>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -166,6 +193,7 @@ const emit = defineEmits<{
 const auth = useMealieAuth();
 const index = ref(0);
 const history = ref<number[]>([]);
+const sessionQueued = ref<RecipeSummary[]>([]);
 const toastMsg = ref("");
 
 // Pointer drag state
@@ -218,8 +246,12 @@ function pass() {
 
 function wantToTry() {
   if (!currentRecipe.value) return;
-  emit("want-to-try", currentRecipe.value);
-  flashToast(`Saved "${currentRecipe.value.name}" to Want to Try Soon`);
+  const rec = currentRecipe.value;
+  emit("want-to-try", rec);
+  if (!sessionQueued.value.some(r => r.id === rec.id)) {
+    sessionQueued.value = [...sessionQueued.value, rec];
+  }
+  flashToast(`Queued "${rec.name}" — assign a day in Meal Planner!`);
   advance();
 }
 
@@ -429,5 +461,20 @@ onUnmounted(() => {
   border: 1px dashed var(--mise-border-strong);
   border-radius: 14px;
   background: var(--mise-surface);
+}
+
+.mise-swipe-queue {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--mise-border);
+  background: var(--mise-surface);
+}
+
+.mise-queue-label {
+  font-family: var(--mise-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--mise-accent);
 }
 </style>
