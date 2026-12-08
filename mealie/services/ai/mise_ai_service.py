@@ -397,16 +397,21 @@ class MiseAiService(BaseService):
             return AiChatResponse(reply=reply, tools_used=tools_used)
 
         # 3. Nutrition / cost on active screen recipe
-        if any(k in low for k in ("nutrition", "calor", "macro", "cost", "price")) and req.context.recipe_slug:
+        if (
+            any(k in low for k in ("nutri", "calor", "macro", "cost", "price", "facts", "label"))
+            and req.context.recipe_slug
+        ):
             recipe = self._get_recipe(req.context.recipe_slug)
             if recipe:
                 res = self.compute_nutrition_and_cost(recipe)
                 tools_used.append(AiToolExecution(tool="compute_nutrition", summary=f"Analyzed {recipe.name}"))
                 return AiChatResponse(
                     reply=(
-                        f"**{recipe.name}** (~{res.servings} servings): **{res.calories_per_serving} kcal**, "
-                        f"**{res.protein_g}g protein**, est. **${res.estimated_cost_per_serving_usd:.2f}/serving** "
-                        f"(${res.estimated_total_cost_usd:.2f} total)."
+                        f"{recipe.name} (~{res.servings} servings)\n"
+                        f"• Calories: {res.calories_per_serving} kcal / serving\n"
+                        f"• Protein: {res.protein_g}g | Carbs: {res.carbs_g}g | Fat: {res.fat_g}g\n"
+                        f"• Est. Cost: ${res.estimated_cost_per_serving_usd:.2f}/serving "
+                        f"(${res.estimated_total_cost_usd:.2f} total)"
                     ),
                     tools_used=tools_used,
                 )
@@ -416,10 +421,21 @@ class MiseAiService(BaseService):
         matches = [r for r in all_recipes if any(tok in (r.name or "").lower() for tok in low.split() if len(tok) > 3)]
         tools_used.append(AiToolExecution(tool="search_recipes", summary=f"Searched {len(all_recipes)} recipes"))
 
-        # Build compact scoped kitchen snapshot for BYOK LLM
+        # Build compact scoped kitchen snapshot (including full active recipe ingredients!) for BYOK LLM
         recipe_names = ", ".join(r.name for r in all_recipes[:20] if r.name)
         active_recipe = self._get_recipe(req.context.recipe_slug) if req.context.recipe_slug else None
-        active_ctx = f"Active recipe on screen: {active_recipe.name}." if active_recipe else ""
+        active_ctx = ""
+        if active_recipe:
+            ing_lines = [
+                ing.display or ing.note or (ing.food.name if ing.food else "")
+                for ing in (active_recipe.recipe_ingredient or [])
+            ]
+            ing_text = "; ".join(line for line in ing_lines if line)[:1500]
+            active_ctx = (
+                f"Active recipe on screen: {active_recipe.name} "
+                f"(yield: {active_recipe.recipe_yield or active_recipe.recipe_servings or '4 servings'}). "
+                f"Ingredients: {ing_text}."
+            )
         llm_reply = await self._call_byok_llm(
             system_prompt=(
                 "You are Mise, a concise, practical kitchen assistant for a self-hosted Mealie recipe library. "
@@ -432,14 +448,15 @@ class MiseAiService(BaseService):
             return AiChatResponse(reply=llm_reply, tools_used=tools_used)
 
         if matches:
-            listed = ", ".join(f"**{r.name}**" for r in matches[:5])
+            listed = ", ".join(r.name for r in matches[:5] if r.name)
             return AiChatResponse(reply=f"Matching recipes in your library: {listed}.", tools_used=tools_used)
 
         return AiChatResponse(
             reply=(
-                f"I'm watching your current view (**{req.context.view}**). "
-                "Try asking *“What meats do I need across my shopping lists?”*, "
-                "*“Add this to HEB list”*, or *“Estimate cost & nutrition”*."
+                f"No AI provider API key is configured in Group Settings yet (watching: {req.context.view}). "
+                "Add an OpenAI / OpenRouter / Ollama provider in Group Settings → AI Providers for full LLM chat, "
+                "or try local commands like “Estimate nutrition & cost”, “What meats are on my shopping lists?”, "
+                "or “Add this to Groceries list”."
             ),
             tools_used=tools_used,
         )
