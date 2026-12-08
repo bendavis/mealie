@@ -40,6 +40,7 @@ export function useShoppingListCrud(
       foodId: null,
       extras: {},
       recipeReferences: [],
+      alternatives: [],
       createdAt: null,
       updatedAt: null,
     };

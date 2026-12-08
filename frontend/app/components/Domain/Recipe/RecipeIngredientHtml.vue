@@ -20,12 +20,11 @@ interface Props {
 }
 
 const { ingredient, scale = 1 } = defineProps<Props>();
-const { useParsedIngredientText } = useIngredientTextParser();
+const { parseIngredientText } = useIngredientTextParser();
 
 const baseText = computed(() => {
   if (!ingredient) return "";
-  const parsed = useParsedIngredientText(ingredient, scale);
-  return [parsed.quantity, parsed.unit, parsed.name].filter(Boolean).join(" ").trim();
+  return parseIngredientText(ingredient, scale, true, false);
 });
 </script>
 

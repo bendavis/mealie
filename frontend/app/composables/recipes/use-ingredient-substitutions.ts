@@ -24,7 +24,7 @@ export function substitutionFoodName(substitution: IngredientFoodSubstitution, u
  * Both tiers have the same {substituteFood, note} shape, so callers can render them alike.
  */
 export function useIngredientSubstitutions(ingredient: () => RecipeIngredient) {
-  const recipeSubstitutions = computed(() => ingredient().substitutions || []);
+  const recipeSubstitutions = computed(() => (ingredient().substitutions || []).filter(sub => sub.alternativeQuantity == null));
   const foodSubstitutions = computed(() => foodSubstitutionsOf(ingredient()));
   const hasSubstitutions = computed(() => !!recipeSubstitutions.value.length || !!foodSubstitutions.value.length);
 
@@ -38,7 +38,7 @@ export function useIngredientSubstitutions(ingredient: () => RecipeIngredient) {
  * Returns "" when there are none, which is also the "don't render a line" signal.
  */
 export function ingredientSubstitutionSummary(ingredient: RecipeIngredient, usePluralFood = false): string {
-  return [...(ingredient.substitutions || []), ...foodSubstitutionsOf(ingredient)]
+  return [...(ingredient.substitutions || []).filter(sub => sub.alternativeQuantity == null), ...foodSubstitutionsOf(ingredient)]
     .map((substitution) => {
       const food = substitutionFoodName(substitution, usePluralFood);
       if (food && substitution.note) {

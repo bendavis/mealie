@@ -265,6 +265,7 @@
 </template>
 
 <script setup lang="ts">
+import { ingredientAlternatives, useIngredientTextParser } from "~/composables/recipes/use-recipe-ingredients";
 import { scaleIngredientSmart } from "~/composables/use-smart-scaling";
 import type { Recipe, RecipeIngredient } from "~/lib/api/types/recipe";
 
@@ -334,7 +335,10 @@ function isIngredientInCurrentStep(ing: RecipeIngredient): boolean {
   return false;
 }
 
+const { parseIngredientText } = useIngredientTextParser();
+
 function formatIngredient(ing: RecipeIngredient): string {
+  if (ingredientAlternatives(ing).length) return parseIngredientText(ing, props.scale, false);
   if (ing.quantity && ing.quantity > 0) {
     const scaled = scaleIngredientSmart(ing.quantity, ing.unit?.name, props.scale, ing.food?.name);
     const parts = [scaled.displayQuantity, scaled.unit, ing.food?.name, ing.note].filter(Boolean);

@@ -38,6 +38,9 @@ export function useShoppingListSearch(
       abbreviation: item.unit?.abbreviation ?? null,
       aliases: [
         ...(item.food?.aliases ?? []),
+        ...(item.alternatives ?? []).flatMap(({ food }) =>
+          food.pluralName ? [food, { name: food.pluralName }] : [food],
+        ),
         // A food-backed item can still carry a note ("ripe ones"), which the
         // name above does not cover.
         ...(item.food && item.note ? [{ name: item.note }] : []),
@@ -67,7 +70,9 @@ export function useShoppingListSearch(
   // The search field sits behind a toggle so it takes no room until it is
   // wanted, and is only offered once the list is long enough to need it.
   const isSearchOpen = ref(false);
-  const canSearch = computed(() => listItems.value.length > SEARCH_MIN_LIST_SIZE);
+  const canSearch = computed(() =>
+    listItems.value.length > SEARCH_MIN_LIST_SIZE || listItems.value.some(item => item.alternatives?.length),
+  );
 
   // Closing the field also clears it, so a query nobody can see never leaves
   // items hidden.

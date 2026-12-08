@@ -48,12 +48,12 @@
       <v-icon start>
         {{ $globals.icons.create }}
       </v-icon>
-      {{ $t("general.add") }}
+      {{ addLabel || $t("general.add") }}
     </v-btn>
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends EditableSubstitution">
 import { normalizeFilter } from "~/composables/use-utils";
 import type { IngredientFoodOut } from "~/lib/api/types/recipe";
 
@@ -68,7 +68,8 @@ export interface EditableSubstitution {
 }
 
 interface Props {
-  substitutions: EditableSubstitution[];
+  substitutions: T[];
+  addLabel?: string;
   foods: IngredientFoodOut[];
   // left unset inside a dialog, so the menu stays in Vuetify's overlay stack rather than being
   // teleported to the body and risking a render behind the dialog
@@ -76,6 +77,9 @@ interface Props {
 }
 
 defineProps<Props>();
+defineSlots<{
+  "after-row"?: (props: { substitution: T; index: number }) => unknown;
+}>();
 
 const emit = defineEmits<{
   "add": [];

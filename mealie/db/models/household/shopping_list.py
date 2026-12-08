@@ -2,10 +2,11 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, UniqueConstraint, event, orm
+from pydantic_core import to_jsonable_python
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, UniqueConstraint, event, orm
 from sqlalchemy.ext.associationproxy import AssociationProxy, association_proxy
 from sqlalchemy.ext.orderinglist import ordering_list
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from mealie.db.models.recipe.api_extras import ShoppingListExtras, ShoppingListItemExtras, api_extras
 from mealie.db.models.recipe.labels import MultiPurposeLabel
@@ -65,6 +66,11 @@ class ShoppingListItem(SqlAlchemyBase, BaseMixins):
 
     quantity: FilterableColumn[float | None] = mapped_column(Float, default=1)
     note: FilterableColumn[str | None] = mapped_column(String)
+    alternatives: Mapped[list[dict] | None] = mapped_column(JSON)
+
+    @validates("alternatives")
+    def serialize_alternatives(self, _key: str, alternatives: list[dict] | None) -> list[dict] | None:
+        return to_jsonable_python(alternatives) if alternatives else None
 
     extras: Mapped[list[ShoppingListItemExtras]] = orm.relationship(
         "ShoppingListItemExtras", cascade="all, delete-orphan"
