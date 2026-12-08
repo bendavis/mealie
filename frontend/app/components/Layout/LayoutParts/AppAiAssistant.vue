@@ -152,17 +152,30 @@ const speechSupported = computed(() => {
 });
 
 const screenContext = computed(() => {
-  const recipeSlug = typeof route.params.recipeSlug === "string" ? route.params.recipeSlug : undefined;
+  const isRecipeRoute = route.path.includes("/r/") && !route.path.includes("/r/create");
+  const recipeSlug = isRecipeRoute && typeof route.params.slug === "string" ? route.params.slug : undefined;
   const shoppingListId = typeof route.params.id === "string" && route.path.includes("shopping") ? route.params.id : undefined;
+  let view = "recipes";
+  if (recipeSlug) view = "recipe";
+  else if (route.path.includes("mealplan")) view = "mealplan";
+  else if (route.path.includes("shopping")) view = "shopping";
+  else if (route.path.includes("pantry")) view = "pantry";
+  else if (route.path.includes("timeline")) view = "timeline";
   return {
-    routeName: String(route.name || route.path),
+    view,
     recipeSlug,
     shoppingListId,
   };
 });
 
 const screenContextLabel = computed(() => {
-  if (screenContext.value.recipeSlug) return `Recipe · ${screenContext.value.recipeSlug}`;
+  if (screenContext.value.recipeSlug) {
+    const pretty = screenContext.value.recipeSlug
+      .split("-")
+      .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+    return `Recipe · ${pretty}`;
+  }
   if (route.path.includes("mealplan")) return "Meal Planner";
   if (route.path.includes("shopping")) return "Shopping Lists";
   if (route.path.includes("pantry")) return "Pantry";
@@ -245,6 +258,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <style scoped>
+.mise-ai-drawer {
+  z-index: 2005 !important;
+}
+
 .mise-ai-shell {
   display: flex;
   flex-direction: column;

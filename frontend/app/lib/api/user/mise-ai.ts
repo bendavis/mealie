@@ -1,4 +1,5 @@
 export interface AiScreenContext {
+  view?: string;
   routeName?: string;
   recipeSlug?: string;
   shoppingListId?: string;
@@ -71,7 +72,14 @@ export function useMiseAiApi() {
     chat(message: string, screenContext?: AiScreenContext) {
       return $fetch<AiChatResponse>("/api/ai/chat", {
         method: "POST",
-        body: { message, screenContext },
+        body: {
+          message,
+          context: {
+            view: screenContext?.view || screenContext?.routeName || "recipes",
+            recipeSlug: screenContext?.recipeSlug || null,
+            shoppingListId: screenContext?.shoppingListId || null,
+          },
+        },
         headers: headers(),
       });
     },
