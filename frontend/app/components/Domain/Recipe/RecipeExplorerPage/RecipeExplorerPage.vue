@@ -12,6 +12,7 @@
       <RecipeAtMentionBar
         v-model:view-mode="viewMode"
         v-model:active-filter="quickFilter"
+        v-model:search-query="composerSearch"
         :want-to-try-count="wantToTryIds.size"
       />
 
@@ -67,6 +68,7 @@ const ready = ref(false);
 const searchComponent = ref<InstanceType<typeof RecipeExplorerPageSearch>>();
 const viewMode = ref<MiseRecipeViewMode>("cards");
 const quickFilter = ref<MiseQuickFilter>(null);
+const composerSearch = ref("");
 const wantToTryIds = ref<Set<string>>(new Set());
 
 const searchQuery = computed(() => {
@@ -83,15 +85,28 @@ function parseMinutes(val?: string | null): number {
 }
 
 const displayedRecipes = computed(() => {
-  const list = recipes.value || [];
+  let list = recipes.value || [];
   if (quickFilter.value === "want-to-try") {
-    return list.filter(r => r.id && wantToTryIds.value.has(r.id));
+    list = list.filter(r => r.id && wantToTryIds.value.has(r.id));
   }
-  if (quickFilter.value === "under30") {
-    return list.filter(r => parseMinutes(r.totalTime || r.performTime) <= 30);
+  else if (quickFilter.value === "under30") {
+    list = list.filter(r => parseMinutes(r.totalTime || r.performTime) <= 30);
   }
-  if (quickFilter.value === "top-rated") {
-    return list.filter(r => (r.rating || 0) >= 4);
+  else if (quickFilter.value === "top-rated") {
+    list = list.filter(r => (r.rating || 0) >= 4);
+  }
+  const q = composerSearch.value.trim().toLowerCase();
+  if (q) {
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter((r) => {
+      const hay = [
+        r.name,
+        r.description,
+        ...(r.recipeCategory || []).map(c => c.name),
+        ...(r.tags || []).map(t => t.name),
+      ].filter(Boolean).join(" ").toLowerCase();
+      return terms.every(t => hay.includes(t));
+    });
   }
   return list;
 });

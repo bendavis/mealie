@@ -27,6 +27,26 @@
             </th>
             <th
               class="mise-th mise-th--sortable"
+              @click="toggleSort('protein')"
+            >
+              Protein
+              <span
+                v-if="sortKey === 'protein'"
+                class="mise-sort-arrow"
+              >{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            </th>
+            <th
+              class="mise-th mise-th--sortable"
+              @click="toggleSort('calories')"
+            >
+              Calories
+              <span
+                v-if="sortKey === 'calories'"
+                class="mise-sort-arrow"
+              >{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            </th>
+            <th
+              class="mise-th mise-th--sortable"
               @click="toggleSort('time')"
             >
               Time
@@ -90,6 +110,23 @@
               >
                 {{ recipe.recipeCategory[0].name }}
               </span>
+              <span
+                v-else
+                class="mise-muted"
+              >—</span>
+            </td>
+            <td class="mise-td mise-mono">
+              <span
+                v-if="getProtein(recipe)"
+                class="mise-protein-val"
+              >{{ getProtein(recipe) }}g</span>
+              <span
+                v-else
+                class="mise-muted"
+              >—</span>
+            </td>
+            <td class="mise-td mise-mono">
+              <span v-if="getCalories(recipe)">{{ getCalories(recipe) }}</span>
               <span
                 v-else
                 class="mise-muted"
@@ -204,9 +241,24 @@ defineEmits<{
 const router = useRouter();
 const recipeTabs = useRecipeTabs();
 
-type SortKey = "name" | "category" | "time" | "rating";
+type SortKey = "name" | "category" | "protein" | "calories" | "time" | "rating";
 const sortKey = ref<SortKey>("name");
 const sortDir = ref<"asc" | "desc">("asc");
+
+function parseNum(val?: string | number | null): number {
+  if (typeof val === "number") return val;
+  if (!val) return 0;
+  const m = /(\d+(?:\.\d+)?)/.exec(String(val));
+  return m ? Number(m[1]) : 0;
+}
+
+function getProtein(recipe: RecipeSummary): number {
+  return Math.round(parseNum((recipe as any).nutrition?.proteinContent));
+}
+
+function getCalories(recipe: RecipeSummary): number {
+  return Math.round(parseNum((recipe as any).nutrition?.calories));
+}
 
 function toggleSort(key: SortKey) {
   if (sortKey.value === key) {
@@ -214,7 +266,7 @@ function toggleSort(key: SortKey) {
   }
   else {
     sortKey.value = key;
-    sortDir.value = key === "rating" ? "desc" : "asc";
+    sortDir.value = key === "rating" || key === "protein" ? "desc" : "asc";
   }
 }
 
@@ -236,6 +288,12 @@ const sortedRecipes = computed(() => {
     }
     if (sortKey.value === "category") {
       return (a.recipeCategory?.[0]?.name || "zzz").localeCompare(b.recipeCategory?.[0]?.name || "zzz") * dir;
+    }
+    if (sortKey.value === "protein") {
+      return (getProtein(a) - getProtein(b)) * dir;
+    }
+    if (sortKey.value === "calories") {
+      return (getCalories(a) - getCalories(b)) * dir;
     }
     if (sortKey.value === "time") {
       return (parseMinutes(a.totalTime) - parseMinutes(b.totalTime)) * dir;
@@ -292,7 +350,12 @@ function openRecipe(recipe: RecipeSummary) {
 }
 
 .mise-th:first-child {
-  width: 48%;
+  width: 36%;
+}
+
+.mise-protein-val {
+  color: var(--mise-green);
+  font-weight: 600;
 }
 
 .mise-tr {
