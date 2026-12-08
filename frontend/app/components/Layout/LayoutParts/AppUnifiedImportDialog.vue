@@ -42,13 +42,13 @@
 
       <v-card-text class="pa-5">
         <div v-if="tab === 'url'">
-          <p class="text-body-2 text-medium-emphasis mb-3">
+          <p class="text-body-2 text-medium-emphasis mb-4">
             Paste any recipe URL and Mealie will scrape ingredients, steps, nutrition, and photography.
           </p>
+          <label class="mise-field-label">RECIPE URL</label>
           <v-text-field
             v-model.trim="importUrl"
-            label="Recipe URL"
-            placeholder="https://..."
+            placeholder="https://example.com/recipe..."
             variant="outlined"
             density="comfortable"
             hide-details
@@ -79,12 +79,12 @@
         </div>
 
         <div v-else-if="tab === 'manual'">
-          <p class="text-body-2 text-medium-emphasis mb-3">
+          <p class="text-body-2 text-medium-emphasis mb-4">
             Start a fresh recipe from scratch with a title.
           </p>
+          <label class="mise-field-label">RECIPE NAME</label>
           <v-text-field
             v-model.trim="manualName"
-            label="Recipe Name"
             placeholder="e.g., Crispy Herb Skillet Chicken"
             variant="outlined"
             density="comfortable"
@@ -244,3 +244,15 @@ async function submitManual() {
   }
 }
 </script>
+
+<style scoped>
+.mise-field-label {
+  display: block;
+  font-family: var(--mise-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--mise-text-muted);
+  margin-bottom: 6px;
+}
+</style>
