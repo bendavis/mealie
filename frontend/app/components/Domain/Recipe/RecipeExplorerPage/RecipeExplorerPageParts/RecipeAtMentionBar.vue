@@ -1,35 +1,90 @@
 <template>
-  <div class="mise-at-bar">
-    <div class="mise-at-bar__left">
+  <div class="mise-composer-shell">
+    <!-- Top Input Row: IDE-style @-Mention Composer + View Switcher -->
+    <div class="mise-composer-row">
+      <div class="mise-composer-input-wrap">
+        <v-icon
+          size="16"
+          color="primary"
+          class="flex-shrink-0"
+        >
+          mdi-sparkles
+        </v-icon>
+
+        <!-- Pinned @-mention tokens -->
+        <span
+          v-for="tag in pinnedMentions"
+          :key="tag"
+          class="mise-pinned-token"
+        >
+          @{{ tag }}
+          <button
+            type="button"
+            class="mise-token-x"
+            @click="removeMention(tag)"
+          >×</button>
+        </span>
+
+        <input
+          v-model="composerText"
+          type="text"
+          class="mise-composer-input"
+          placeholder="Filter recipes or type @ for tags (e.g. @want-to-try, @under30)..."
+          @keydown.enter.prevent="onEnter"
+          @keydown.backspace="onBackspace"
+        >
+
+        <!-- @ Autocomplete Dropdown -->
+        <div
+          v-if="showAtMenu && filteredSuggestions.length"
+          class="mise-at-dropdown"
+        >
+          <button
+            v-for="sug in filteredSuggestions"
+            :key="sug.id"
+            type="button"
+            class="mise-at-option"
+            @click="pinMention(sug.id)"
+          >
+            <span class="mise-mono">@{{ sug.id }}</span>
+            <span class="mise-at-option__desc">{{ sug.desc }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mise-view-switcher">
+        <button
+          v-for="mode in viewModes"
+          :key="mode.id"
+          type="button"
+          class="mise-view-btn"
+          :class="{ 'mise-view-btn--active': viewMode === mode.id }"
+          @click="$emit('update:viewMode', mode.id)"
+        >
+          <v-icon size="15">
+            {{ mode.icon }}
+          </v-icon>
+          <span class="d-none d-sm-inline">{{ mode.label }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Quick-Tag Strip -->
+    <div class="mise-quick-strip">
+      <span class="mise-quick-label">QUICK TAG:</span>
       <button
         v-for="pill in quickPills"
         :key="pill.id"
         type="button"
         class="mise-at-pill"
-        :class="{ 'mise-at-pill--active': activeFilter === pill.id }"
-        @click="$emit('update:activeFilter', activeFilter === pill.id ? null : pill.id)"
+        :class="{ 'mise-at-pill--active': activeFilter === pill.id || pinnedMentions.includes(pill.id) }"
+        @click="toggleQuickPill(pill.id)"
       >
-        <span class="mise-at-symbol">@</span>{{ pill.label }}
+        + @{{ pill.label }}
         <span
           v-if="pill.count !== undefined"
           class="mise-at-count"
         >{{ pill.count }}</span>
-      </button>
-    </div>
-
-    <div class="mise-view-switcher">
-      <button
-        v-for="mode in viewModes"
-        :key="mode.id"
-        type="button"
-        class="mise-view-btn"
-        :class="{ 'mise-view-btn--active': viewMode === mode.id }"
-        @click="$emit('update:viewMode', mode.id)"
-      >
-        <v-icon size="15">
-          {{ mode.icon }}
-        </v-icon>
-        <span class="d-none d-sm-inline">{{ mode.label }}</span>
       </button>
     </div>
   </div>
@@ -43,16 +98,104 @@ interface Props {
   viewMode: MiseRecipeViewMode;
   activeFilter: MiseQuickFilter;
   wantToTryCount?: number;
+  searchQuery?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   wantToTryCount: 0,
+  searchQuery: "",
 });
 
-defineEmits<{
+const emit = defineEmits<{
   "update:viewMode": [mode: MiseRecipeViewMode];
   "update:activeFilter": [filter: MiseQuickFilter];
+  "update:searchQuery": [q: string];
 }>();
+
+const composerText = ref(props.searchQuery);
+const pinnedMentions = ref<string[]>([]);
+
+const allSuggestions = [
+  { id: "want-to-try", desc: "Persistent Want to Try Soon queue" },
+  { id: "under30", desc: "Ready in 30 minutes or less" },
+  { id: "top-rated", desc: "4+ star favorites" },
+  { id: "dinner", desc: "Dinner recipes" },
+  { id: "healthy", desc: "Healthy / lighter dishes" },
+  { id: "chicken", desc: "Chicken recipes" },
+  { id: "pasta", desc: "Pasta dishes" },
+];
+
+const atQuery = computed(() => {
+  const m = /@([a-z0-9-]*)$/i.exec(composerText.value);
+  return m ? m[1]!.toLowerCase() : null;
+});
+
+const showAtMenu = computed(() => atQuery.value !== null);
+
+const filteredSuggestions = computed(() => {
+  if (atQuery.value === null) return [];
+  return allSuggestions.filter(
+    s => s.id.includes(atQuery.value!) && !pinnedMentions.value.includes(s.id),
+  );
+});
+
+watch(composerText, (val) => {
+  if (!val.includes("@")) {
+    emit("update:searchQuery", val.trim());
+  }
+});
+
+function pinMention(id: string) {
+  if (!pinnedMentions.value.includes(id)) {
+    pinnedMentions.value = [...pinnedMentions.value, id];
+  }
+  composerText.value = composerText.value.replace(/@[a-z0-9-]*$/i, "").trim();
+  syncFilters();
+}
+
+function removeMention(id: string) {
+  pinnedMentions.value = pinnedMentions.value.filter(m => m !== id);
+  syncFilters();
+}
+
+function toggleQuickPill(id: "want-to-try" | "under30" | "top-rated") {
+  if (props.activeFilter === id) {
+    emit("update:activeFilter", null);
+    pinnedMentions.value = pinnedMentions.value.filter(m => m !== id);
+  }
+  else {
+    emit("update:activeFilter", id);
+    if (!pinnedMentions.value.includes(id)) {
+      pinnedMentions.value = [...pinnedMentions.value, id];
+    }
+  }
+}
+
+function syncFilters() {
+  if (pinnedMentions.value.includes("want-to-try")) emit("update:activeFilter", "want-to-try");
+  else if (pinnedMentions.value.includes("under30")) emit("update:activeFilter", "under30");
+  else if (pinnedMentions.value.includes("top-rated")) emit("update:activeFilter", "top-rated");
+  else emit("update:activeFilter", null);
+
+  const extraTerms = pinnedMentions.value.filter(m => !["want-to-try", "under30", "top-rated"].includes(m));
+  emit("update:searchQuery", [composerText.value.trim(), ...extraTerms].filter(Boolean).join(" "));
+}
+
+function onEnter() {
+  if (showAtMenu.value && filteredSuggestions.value[0]) {
+    pinMention(filteredSuggestions.value[0].id);
+  }
+  else {
+    syncFilters();
+  }
+}
+
+function onBackspace() {
+  if (!composerText.value && pinnedMentions.value.length > 0) {
+    pinnedMentions.value = pinnedMentions.value.slice(0, -1);
+    syncFilters();
+  }
+}
 
 const quickPills = computed(() => [
   { id: "want-to-try" as const, label: "want-to-try", count: props.wantToTryCount },
@@ -68,72 +211,158 @@ const viewModes = [
 </script>
 
 <style scoped>
-.mise-at-bar {
+.mise-composer-shell {
+  border: 1px solid var(--mise-border);
+  border-radius: 10px;
+  background: var(--mise-surface);
+  margin-bottom: 18px;
+}
+
+.mise-composer-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
   padding: 10px 14px;
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
-  border-radius: 10px;
-  background: var(--mise-surface, #ffffff);
-  margin-bottom: 18px;
+  border-bottom: 1px solid var(--mise-border);
+  flex-wrap: wrap;
 }
 
-.mise-at-bar__left {
+.mise-composer-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
+.mise-pinned-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-family: var(--mise-mono);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--mise-primary-soft);
+  color: var(--mise-primary);
+}
+
+.mise-token-x {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.mise-composer-input {
+  flex: 1;
+  min-width: 140px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--mise-text);
+}
+
+.mise-at-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 6px;
+  min-width: 260px;
+  background: var(--mise-surface);
+  border: 1px solid var(--mise-border-strong);
+  border-radius: 8px;
+  box-shadow: var(--mise-shadow-md);
+  z-index: 50;
+  padding: 4px;
+}
+
+.mise-at-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mise-text);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.mise-at-option:hover {
+  background: var(--mise-primary-soft);
+  color: var(--mise-primary);
+}
+
+.mise-at-option__desc {
+  font-size: 11px;
+  color: var(--mise-text-faint);
+}
+
+.mise-quick-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--mise-surface-2);
+  border-radius: 0 0 10px 10px;
+}
+
+.mise-quick-label {
+  font-family: var(--mise-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mise-text-faint);
+  margin-right: 4px;
+}
+
 .mise-at-pill {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 10px;
+  gap: 4px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
-  font-size: 12px;
-  border: 1px dashed var(--mise-border, rgba(15, 23, 42, 0.2));
-  background: transparent;
-  color: var(--mise-text-muted, #475569);
+  font-family: var(--mise-mono);
+  font-size: 11.5px;
+  border: 1px dashed var(--mise-border-strong);
+  background: var(--mise-surface);
+  color: var(--mise-text-muted);
   cursor: pointer;
-  transition: all 120ms ease;
-}
-
-.mise-at-pill:hover {
-  border-style: solid;
-  color: var(--mise-text, #0f172a);
 }
 
 .mise-at-pill--active {
   border-style: solid;
-  border-color: var(--mise-accent, #e85d04);
-  background: rgba(232, 93, 4, 0.1);
-  color: var(--mise-accent, #e85d04);
+  border-color: var(--mise-accent);
+  background: var(--mise-primary-soft);
+  color: var(--mise-accent);
   font-weight: 600;
 }
 
-.mise-at-symbol {
-  opacity: 0.7;
-}
-
 .mise-at-count {
-  margin-left: 3px;
   padding: 0 5px;
   border-radius: 999px;
   font-size: 10px;
-  background: var(--mise-surface-2, #f1f5f9);
+  background: var(--mise-surface-2);
 }
 
 .mise-view-switcher {
   display: inline-flex;
   padding: 2px;
   border-radius: 8px;
-  background: var(--mise-surface-2, #f1f5f9);
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
+  background: var(--mise-surface-2);
+  border: 1px solid var(--mise-border);
 }
 
 .mise-view-btn {
@@ -144,15 +373,15 @@ const viewModes = [
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
   cursor: pointer;
   border: none;
   background: transparent;
 }
 
 .mise-view-btn--active {
-  background: var(--mise-surface, #ffffff);
-  color: var(--mise-text, #0f172a);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  background: var(--mise-surface);
+  color: var(--mise-text);
+  box-shadow: var(--mise-shadow-sm);
 }
 </style>
