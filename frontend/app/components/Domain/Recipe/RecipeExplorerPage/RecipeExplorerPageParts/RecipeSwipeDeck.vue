@@ -37,16 +37,27 @@
         </div>
 
         <div class="mise-swipe-body">
-          <div class="d-flex align-center justify-space-between ga-2 mb-1">
-            <h3 class="mise-swipe-title">
-              {{ currentRecipe.name }}
-            </h3>
-            <span
-              v-if="currentRecipe.totalTime"
-              class="mise-swipe-time"
+          <div class="d-flex align-start justify-space-between ga-2 mb-1">
+            <NuxtLink
+              :to="`/g/${groupSlug}/r/${currentRecipe.slug}`"
+              class="mise-swipe-title"
             >
-              {{ currentRecipe.totalTime }}
-            </span>
+              {{ currentRecipe.name }}
+            </NuxtLink>
+            <div class="mise-swipe-meta">
+              <span
+                v-if="currentRecipe.totalTime"
+                class="mise-swipe-time"
+              >
+                {{ currentRecipe.totalTime }}
+              </span>
+              <span
+                v-if="macroBadge"
+                class="mise-swipe-macro"
+              >
+                {{ macroBadge }}
+              </span>
+            </div>
           </div>
 
           <p
@@ -56,7 +67,43 @@
             {{ currentRecipe.description }}
           </p>
 
-          <div class="d-flex flex-wrap ga-1 mt-3">
+          <div
+            v-if="currentIngredients.length > 0 || loadingCurrentDetail"
+            class="mise-swipe-ingredients mt-3"
+          >
+            <div class="mise-swipe-ing-label">
+              INGREDIENTS<span v-if="currentIngredients.length"> ({{ currentIngredients.length }})</span>
+            </div>
+            <div
+              v-if="currentIngredients.length > 0"
+              class="d-flex flex-wrap ga-1 mt-1"
+            >
+              <span
+                v-for="(ing, idx) in currentIngredients.slice(0, 8)"
+                :key="idx"
+                class="mise-ing-chip"
+              >
+                {{ ing }}
+              </span>
+              <span
+                v-if="currentIngredients.length > 8"
+                class="mise-ing-chip mise-ing-chip--more"
+              >
+                +{{ currentIngredients.length - 8 }} more
+              </span>
+            </div>
+            <div
+              v-else
+              class="mise-swipe-ing-loading mt-1"
+            >
+              Loading ingredients…
+            </div>
+          </div>
+
+          <div
+            v-if="(currentRecipe.recipeCategory || []).length || (currentRecipe.tags || []).length"
+            class="d-flex flex-wrap ga-1 mt-3"
+          >
             <span
               v-for="cat in (currentRecipe.recipeCategory || []).slice(0, 3)"
               :key="cat.id"
@@ -220,7 +267,7 @@
 
 <script setup lang="ts">
 import RecipeCardImage from "~/components/Domain/Recipe/RecipeCardImage.vue";
-import type { RecipeSummary } from "~/lib/api/types/recipe";
+import type { Recipe, RecipeSummary } from "~/lib/api/types/recipe";
 
 interface Props {
   recipes: RecipeSummary[];
@@ -239,12 +286,86 @@ const history = ref<number[]>([]);
 const sessionQueued = ref<RecipeSummary[]>([]);
 const toastMsg = ref("");
 
+// Background prefetch cache for full recipe details (ingredients + nutrition)
+const detailCache = ref<Record<string, Recipe>>({});
+const inFlightSlugs = new Set<string>();
+
 // Pointer drag state
 const dragging = ref(false);
 const dragStartX = ref(0);
 const dragDelta = ref(0);
 
 const currentRecipe = computed(() => props.recipes[index.value] || null);
+
+const currentDetail = computed(() => {
+  const slug = currentRecipe.value?.slug;
+  return slug ? detailCache.value[slug] || null : null;
+});
+
+const loadingCurrentDetail = computed(() => {
+  const slug = currentRecipe.value?.slug;
+  return Boolean(slug && !detailCache.value[slug]);
+});
+
+const currentIngredients = computed<string[]>(() => {
+  const list = currentDetail.value?.recipeIngredient || [];
+  const items: string[] = [];
+  for (const ing of list) {
+    const label = (ing.food?.name || ing.display || ing.note || "").trim();
+    if (label) items.push(label);
+  }
+  return items;
+});
+
+function formatNum(val?: string | number | null): string | null {
+  if (val === null || val === undefined || val === "") return null;
+  const match = String(val).match(/\d+(?:\.\d+)?/);
+  if (!match) return null;
+  return String(Math.round(Number(match[0])));
+}
+
+const macroBadge = computed(() => {
+  const nut = currentRecipe.value?.nutrition || currentDetail.value?.nutrition;
+  if (!nut) return "";
+  const cal = formatNum(nut.calories);
+  const pro = formatNum(nut.proteinContent);
+  const parts: string[] = [];
+  if (cal) parts.push(`${cal} kcal`);
+  if (pro) parts.push(`${pro}g P`);
+  return parts.join(" · ");
+});
+
+async function prefetchSlug(slug: string | null | undefined) {
+  if (!slug || detailCache.value[slug] || inFlightSlugs.has(slug)) return;
+  inFlightSlugs.add(slug);
+  try {
+    const data = await $fetch<Recipe>(`/api/recipes/${slug}`, {
+      headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
+    });
+    if (data) {
+      detailCache.value = { ...detailCache.value, [slug]: data };
+    }
+  }
+  catch {
+    // Non-blocking
+  }
+  finally {
+    inFlightSlugs.delete(slug);
+  }
+}
+
+watch(
+  [index, () => props.recipes],
+  () => {
+    for (let offset = 0; offset <= 2; offset += 1) {
+      const target = props.recipes[index.value + offset];
+      if (target?.slug) {
+        void prefetchSlug(target.slug);
+      }
+    }
+  },
+  { immediate: true },
+);
 
 const dragStyle = computed(() => {
   if (!dragDelta.value) return {};
@@ -483,6 +604,20 @@ onUnmounted(() => {
   font-size: 20px;
   font-weight: 700;
   line-height: 1.25;
+  color: var(--mise-text);
+  text-decoration: none;
+}
+
+.mise-swipe-title:hover {
+  color: var(--mise-accent);
+}
+
+.mise-swipe-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .mise-swipe-time {
@@ -490,6 +625,54 @@ onUnmounted(() => {
   font-size: 12px;
   color: var(--mise-text-muted);
   white-space: nowrap;
+}
+
+.mise-swipe-macro {
+  font-family: var(--mise-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mise-accent);
+  white-space: nowrap;
+}
+
+.mise-swipe-ingredients {
+  padding-top: 8px;
+  border-top: 1px solid var(--mise-border);
+}
+
+.mise-swipe-ing-label {
+  font-family: var(--mise-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--mise-text-faint);
+}
+
+.mise-ing-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--mise-text);
+  background: var(--mise-bg);
+  border: 1px solid var(--mise-border);
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mise-ing-chip--more {
+  font-family: var(--mise-mono);
+  font-size: 11px;
+  color: var(--mise-text-muted);
+  background: transparent;
+  border-style: dashed;
+}
+
+.mise-swipe-ing-loading {
+  font-size: 12px;
+  color: var(--mise-text-faint);
 }
 
 .mise-swipe-desc {
