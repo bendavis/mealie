@@ -164,8 +164,8 @@ def install(connection: Connection) -> None:
     rebuild(connection)
 
 
-def _sqlite_source_triggers(connection: Connection) -> None:
-    for table, prefix, insert in _source_trigger_specs():
+def _sqlite_source_triggers(connection: Connection, specs: list[tuple[str, str, str]] | None = None) -> None:
+    for table, prefix, insert in specs if specs is not None else _source_trigger_specs():
         for action in ("insert", "update", "delete"):
             reference = "old" if action == "delete" else "new"
             delete = f"DELETE FROM recipe_search_segments WHERE {prefix.format(record=reference)};"
@@ -215,8 +215,8 @@ def _source_trigger_specs() -> list[tuple[str, str, str]]:
     ]
 
 
-def _postgres_source_triggers(connection: Connection) -> None:
-    for table, prefix, insert in _source_trigger_specs():
+def _postgres_source_triggers(connection: Connection, specs: list[tuple[str, str, str]] | None = None) -> None:
+    for table, prefix, insert in specs if specs is not None else _source_trigger_specs():
         delete = f"DELETE FROM recipe_search_segments WHERE {prefix.format(record='old')};"
         if table == "recipes":
             delete = """
@@ -245,15 +245,20 @@ def _postgres_source_triggers(connection: Connection) -> None:
         """)
 
 
-def uninstall(connection: Connection) -> None:
+def _drop_source_triggers(connection: Connection, tables: list[str]) -> None:
     sqlite = connection.dialect.name == "sqlite"
-    for table, _, _ in _source_trigger_specs():
+    for table in tables:
         if sqlite:
             for action in ("insert", "update", "delete"):
                 connection.exec_driver_sql(f"DROP TRIGGER recipe_search_{table}_{action}")
         else:
             connection.exec_driver_sql(f"DROP TRIGGER recipe_search_{table}_change ON {table}")
             connection.exec_driver_sql(f"DROP FUNCTION recipe_search_{table}_change()")
+
+
+def uninstall(connection: Connection) -> None:
+    _drop_source_triggers(connection, [table for table, _, _ in _source_trigger_specs()])
+    sqlite = connection.dialect.name == "sqlite"
     if sqlite:
         connection.exec_driver_sql("DROP TABLE recipe_search_fts")
     connection.exec_driver_sql("DROP TABLE recipe_search_segments")

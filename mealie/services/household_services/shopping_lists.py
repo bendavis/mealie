@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from math import isclose
 from typing import cast
 
 from pydantic import UUID4
@@ -12,6 +13,7 @@ from mealie.routes._base.permissions import not_found
 from mealie.schema.household.group_shopping_list import (
     ShoppingListAddRecipeParamsBulk,
     ShoppingListCreate,
+    ShoppingListIngredientAlternative,
     ShoppingListItemBase,
     ShoppingListItemCreate,
     ShoppingListItemOut,
@@ -66,6 +68,21 @@ class ShoppingListService:
         ):
             return False
 
+        if item1.alternatives or item2.alternatives:
+            if item1.unit_id != item2.unit_id or item1.note != item2.note:
+                return False
+
+            options1 = {self._alternative_key(option): option.quantity for option in item1.alternatives}
+            options2 = {self._alternative_key(option): option.quantity for option in item2.alternatives}
+            if options1.keys() != options2.keys():
+                return False
+            if not (item1.quantity and item2.quantity):
+                return item1.quantity == item2.quantity and not any([*options1.values(), *options2.values()])
+            return all(
+                isclose(qty * item2.quantity, options2[key] * item1.quantity, abs_tol=1e-12)
+                for key, qty in options1.items()
+            )
+
         # check if units match or if they're compatable
         if item1.unit_id != item2.unit_id:
             item1_unit = self._unit_of(item1)
@@ -114,7 +131,10 @@ class ShoppingListService:
 
         to_item_unit = self._unit_of(to_item)
         from_item_unit = self._unit_of(from_item)
-        if to_item_unit and to_item_unit.standard_unit and from_item_unit and from_item_unit.standard_unit:
+        if to_item.alternatives:
+            self._add_alternative_quantities(to_item, from_item)
+            to_item.quantity += from_item.quantity
+        elif to_item_unit and to_item_unit.standard_unit and from_item_unit and from_item_unit.standard_unit:
             merged_qty, merged_unit = merge_quantity_and_unit(
                 from_item.quantity or 0, from_item_unit, to_item.quantity or 0, to_item_unit
             )
@@ -156,9 +176,24 @@ class ShoppingListService:
             if to_ref.recipe_scale is None:
                 to_ref.recipe_scale = 1
 
-            base_ref.recipe_scale += to_ref.recipe_scale
+            total_scale = base_ref.recipe_scale + to_ref.recipe_scale
+            if to_item.alternatives and total_scale:
+                total_quantity = (
+                    base_ref.recipe_quantity * base_ref.recipe_scale + to_ref.recipe_quantity * to_ref.recipe_scale
+                )
+                base_ref.recipe_quantity = total_quantity / total_scale
+            base_ref.recipe_scale = total_scale
 
         return to_item.cast(ShoppingListItemUpdate, recipe_references=list(updated_refs.values()))
+
+    @staticmethod
+    def _alternative_key(option: ShoppingListIngredientAlternative) -> tuple[UUID4, UUID4 | None, str | None]:
+        return option.food.id, option.unit.id if option.unit else None, option.note
+
+    def _add_alternative_quantities(self, target: ShoppingListItemBase, source: ShoppingListItemBase) -> None:
+        quantities = {self._alternative_key(option): option.quantity for option in source.alternatives}
+        for option in target.alternatives:
+            option.quantity += quantities[self._alternative_key(option)]
 
     def remove_unused_recipe_references(self, shopping_list_id: UUID4) -> None:
         shopping_list = cast(ShoppingListOut, self.shopping_lists.get_one(shopping_list_id))
@@ -236,18 +271,26 @@ class ShoppingListService:
         if new_list_refs:
             self.list_refs.create_many(new_list_refs)
 
-    def keep_omitted_recipe_references(self, update_items: list[ShoppingListItemUpdateBulk]) -> None:
-        """Copy the saved recipe references to each update which does not include the `recipe_references` field"""
-        items_without_refs = [item for item in update_items if "recipe_references" not in item.model_fields_set]
-        if not items_without_refs:
+    def keep_omitted_item_details(self, update_items: list[ShoppingListItemUpdateBulk]) -> None:
+        """Preserve alternatives and recipe references omitted by older clients."""
+        missing_details = [
+            item for item in update_items if {"recipe_references", "alternatives"} - item.model_fields_set
+        ]
+        if not missing_details:
             return
 
-        item_ids = ", ".join(f'"{item.id}"' for item in items_without_refs)
+        item_ids = ", ".join(f'"{item.id}"' for item in missing_details)
         query = PaginationQuery(per_page=-1, query_filter=f"id IN [{item_ids}]")
-        saved_refs = {item.id: item.recipe_references for item in self.list_items.page_all(query).items}
+        saved_items = {item.id: item for item in self.list_items.page_all(query).items}
 
-        for item in items_without_refs:
-            item.recipe_references = [ref.cast(ShoppingListItemRecipeRefUpdate) for ref in saved_refs.get(item.id, [])]
+        for item in missing_details:
+            saved = saved_items.get(item.id)
+            if saved is None:
+                continue
+            if "recipe_references" not in item.model_fields_set:
+                item.recipe_references = [ref.cast(ShoppingListItemRecipeRefUpdate) for ref in saved.recipe_references]
+            if "alternatives" not in item.model_fields_set:
+                item.alternatives = saved.alternatives
 
     def get_recipe_ids_to_restore(self, update_items: list[ShoppingListItemUpdateBulk]) -> dict[UUID4, set[UUID4]]:
         """Get the recipes referenced by items which are being unchecked, grouped by shopping list"""
@@ -360,7 +403,7 @@ class ShoppingListService:
         # Items are household-scoped, but the target list in the body is not, so it is checked separately.
         self._require_lists_in_scope(item.shopping_list_id for item in update_items)
 
-        self.keep_omitted_recipe_references(update_items)
+        self.keep_omitted_item_details(update_items)
         recipe_ids_to_restore = self.get_recipe_ids_to_restore(update_items)
 
         # consolidate items to be created
@@ -513,8 +556,20 @@ class ShoppingListService:
             else:
                 unit_id = None
 
+            alternatives = [
+                ShoppingListIngredientAlternative(
+                    food=substitute.substitute_food,
+                    quantity=substitute.alternative_quantity * scale,
+                    unit=substitute.alternative_unit,
+                    note=substitute.note,
+                )
+                for substitute in ingredient.substitutions
+                if substitute.alternative_quantity is not None and substitute.substitute_food is not None
+            ]
+
             new_item = ShoppingListItemCreate(
                 shopping_list_id=list_id,
+                alternatives=alternatives,
                 note=ingredient.note,
                 quantity=ingredient.quantity * scale if ingredient.quantity else 0,
                 food_id=food_id,
@@ -536,7 +591,9 @@ class ShoppingListService:
                 if not self.can_merge(existing_item, new_item):
                     continue
 
-                # since this is the same recipe, we combine the quanities, rather than the scales
+                self._add_alternative_quantities(existing_item, new_item)
+
+                # since this is the same recipe, we combine the quantities, rather than the scales
                 # all items will have exactly one recipe reference
                 if ingredient.quantity:
                     existing_item.quantity += ingredient.quantity * scale
@@ -700,14 +757,17 @@ class ShoppingListService:
                 if ref.recipe_scale is None:
                     ref.recipe_scale = 1
 
-                # Set Quantity
-                if ref.recipe_scale > recipe_decrement:
-                    # remove only part of the reference
-                    item.quantity -= recipe_decrement * ref.recipe_quantity
-
-                else:
-                    # remove everything that's left on the reference
-                    item.quantity -= ref.recipe_scale * ref.recipe_quantity
+                removed_scale = min(recipe_decrement, ref.recipe_scale)
+                removed_quantity = removed_scale * ref.recipe_quantity
+                if item.alternatives:
+                    # Measured alternatives on an unmeasured primary line have a single recipe reference.
+                    if item.quantity:
+                        fraction_removed = removed_quantity / item.quantity
+                    else:
+                        fraction_removed = removed_scale / ref.recipe_scale if ref.recipe_scale else 0
+                    for option in item.alternatives:
+                        option.quantity *= max(0, 1 - fraction_removed)
+                item.quantity -= removed_quantity
 
                 # Set Reference Scale
                 ref.recipe_scale -= recipe_decrement

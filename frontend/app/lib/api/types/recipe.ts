@@ -409,7 +409,10 @@ export interface RecipeCommentUser {
 export interface RecipeIngredientSubstitution {
   substituteFoodId?: string | null;
   note?: string | null;
+  alternativeQuantity?: number | null;
+  alternativeUnitId?: string | null;
   substituteFood?: IngredientFoodSummary | null;
+  alternativeUnit?: IngredientUnitOut | null;
 }
 export interface RecipeCommentCreate {
   recipeId: string;
@@ -441,6 +444,8 @@ export interface RecipeIngredientBase {
 export interface RecipeIngredientSubstitutionCreate {
   substituteFoodId?: string | null;
   note?: string | null;
+  alternativeQuantity?: number | null;
+  alternativeUnitId?: string | null;
 }
 export interface RecipeLastMade {
   timestamp: string;

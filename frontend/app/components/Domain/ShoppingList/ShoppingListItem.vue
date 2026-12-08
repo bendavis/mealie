@@ -30,8 +30,8 @@
               @click="toggleChecked"
             />
             <div
-              class="ml-2 text-truncate shopping-list-item__text"
-              :class="listItem.checked ? 'strike-through' : ''"
+              class="ml-2 shopping-list-item__text"
+              :class="{ 'strike-through': listItem.checked, 'text-truncate': !listItem.alternatives?.length }"
               style="min-width: 0;"
             >
               <RecipeIngredientListItem :ingredient="listItem" />

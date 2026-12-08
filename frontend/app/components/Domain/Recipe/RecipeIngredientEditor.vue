@@ -184,6 +184,46 @@
       </template>
     </RecipeIngredientEditorLayout>
     <div class="px-2" :class="{ 'ml-10': !$vuetify.display.mdAndDown }">
+      <div v-if="!model.referencedRecipe && model.food" class="py-2">
+        <div v-if="alternatives.length" class="text-caption mb-1">
+          {{ $t("recipe.ingredient-alternatives") }}
+        </div>
+        <RecipeIngredientSubstitutionEditor
+          :substitutions="alternatives"
+          :foods="allFoods.filter(food => food.id !== model.food?.id)"
+          :add-label="$t('recipe.add-ingredient-alternative')"
+          :menu-attach-target="props.menuAttachTarget"
+          @add="addAlternative"
+          @delete="index => removeSubstitution(alternatives[index])"
+        >
+          <template #after-row="{ substitution }">
+            <div class="d-flex ga-2 mt-2">
+              <v-number-input
+                :model-value="substitution.alternativeQuantity"
+                :label="$t('recipe.quantity')"
+                :min="0"
+                :precision="null"
+                variant="filled"
+                density="compact"
+                hide-details
+                @update:model-value="value => substitution.alternativeQuantity = value ?? 0"
+              />
+              <v-autocomplete
+                v-model="substitution.alternativeUnitId"
+                :items="unitStore.store.value"
+                item-value="id"
+                item-title="name"
+                :label="$t('recipe.choose-unit')"
+                :menu-props="{ attach: props.menuAttachTarget, maxHeight: '250px' }"
+                variant="filled"
+                density="compact"
+                clearable
+                hide-details
+              />
+            </div>
+          </template>
+        </RecipeIngredientSubstitutionEditor>
+      </div>
       <!-- shown whenever the ingredient carries substitutions, so the toggle can't hide saved data -->
       <div v-if="substitutionsVisible" class="py-2">
         <div class="d-flex align-center text-caption mb-1">
@@ -193,11 +233,11 @@
           {{ $t("recipe.substitutions") }}
         </div>
         <RecipeIngredientSubstitutionEditor
-          :substitutions="model.substitutions || []"
+          :substitutions="substitutions"
           :foods="allFoods"
           :menu-attach-target="props.menuAttachTarget"
           @add="addSubstitution"
-          @delete="deleteSubstitution"
+          @delete="index => removeSubstitution(substitutions[index])"
         />
       </div>
       <slot name="before-divider" />
@@ -214,7 +254,7 @@ import { useRecipeSearch } from "~/composables/recipes/use-recipe-search";
 import { useFoodData, useFoodStore, useUnitData, useUnitStore } from "~/composables/store";
 import { useSearch } from "~/composables/use-search";
 import RecipeIngredientSubstitutionEditor from "~/components/Domain/Recipe/RecipeIngredientSubstitutionEditor.vue";
-import type { RecipeIngredient } from "~/lib/api/types/recipe";
+import type { RecipeIngredient, RecipeIngredientSubstitution } from "~/lib/api/types/recipe";
 
 // defineModel replaces modelValue prop
 const model = defineModel<RecipeIngredient>({ required: true });
@@ -282,7 +322,9 @@ const state = reactive({
 // so what the menu entries act on is this, not the flag on its own -- otherwise the first press
 // is a no-op and the second one is the destructive half of a toggle nobody saw move
 const titleVisible = computed(() => !!model.value.title || state.showTitle);
-const substitutionsVisible = computed(() => !!model.value.substitutions?.length || state.showSubstitutions);
+const substitutions = computed(() => (model.value.substitutions || []).filter(sub => sub.alternativeQuantity == null));
+const alternatives = computed(() => (model.value.substitutions || []).filter(sub => sub.alternativeQuantity != null));
+const substitutionsVisible = computed(() => !!substitutions.value.length || state.showSubstitutions);
 
 const contextMenuOptions = computed(() => {
   // these entries clear what they hide, so they name the action instead of saying "toggle"
@@ -412,15 +454,24 @@ function addSubstitution() {
   state.showSubstitutions = true;
 }
 
-function deleteSubstitution(index: number) {
-  model.value.substitutions?.splice(index, 1);
-  // removing the last row leaves the section open; the user is still working in it
-  state.showSubstitutions = true;
+function addAlternative() {
+  model.value.substitutions = [...(model.value.substitutions || []), {
+    substituteFoodId: null,
+    note: "",
+    alternativeQuantity: model.value.quantity ?? 0,
+    alternativeUnitId: model.value.unit?.id ?? null,
+  }];
+}
+
+function removeSubstitution(substitution: RecipeIngredientSubstitution | undefined) {
+  if (!substitution) return;
+  model.value.substitutions = (model.value.substitutions || []).filter(sub => sub !== substitution);
+  if (substitution.alternativeQuantity == null) state.showSubstitutions = true;
 }
 
 function toggleSubstitutions() {
   if (substitutionsVisible.value) {
-    model.value.substitutions = [];
+    model.value.substitutions = alternatives.value;
     state.showSubstitutions = false;
   }
   else {
