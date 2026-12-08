@@ -3,6 +3,11 @@
     <div
       v-if="currentRecipe"
       class="mise-swipe-card"
+      :style="dragStyle"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
     >
       <div class="mise-swipe-media">
         <RecipeCardImage
@@ -14,6 +19,18 @@
           :height="320"
           :min-height="320"
         />
+        <div
+          v-if="dragDelta > 45"
+          class="mise-swipe-stamp mise-swipe-stamp--keep"
+        >
+          WANT TO TRY
+        </div>
+        <div
+          v-else-if="dragDelta < -45"
+          class="mise-swipe-stamp mise-swipe-stamp--pass"
+        >
+          PASS
+        </div>
         <div class="mise-swipe-counter">
           {{ index + 1 }} / {{ recipes.length }}
         </div>
@@ -56,11 +73,30 @@
           </span>
         </div>
 
+        <div
+          v-if="toastMsg"
+          class="mise-swipe-toast mt-3"
+        >
+          {{ toastMsg }}
+        </div>
+
         <div class="mise-swipe-actions mt-5">
           <v-btn
             variant="outlined"
             rounded="pill"
-            size="large"
+            size="small"
+            icon
+            :disabled="history.length === 0"
+            aria-label="Undo last swipe"
+            @click="undo"
+          >
+            <v-icon size="18">
+              mdi-undo
+            </v-icon>
+          </v-btn>
+          <v-btn
+            variant="outlined"
+            rounded="pill"
             prepend-icon="mdi-close"
             @click="pass"
           >
@@ -69,17 +105,15 @@
           <v-btn
             variant="tonal"
             rounded="pill"
-            size="large"
-            prepend-icon="mdi-open-in-new"
-            @click="openCurrent"
+            prepend-icon="mdi-calendar-plus"
+            @click="scheduleTonight"
           >
-            Open
+            Tonight
           </v-btn>
           <v-btn
             color="primary"
             variant="flat"
             rounded="pill"
-            size="large"
             prepend-icon="mdi-bookmark-plus"
             @click="wantToTry"
           >
@@ -107,7 +141,7 @@
         class="mt-3"
         variant="outlined"
         size="small"
-        @click="index = 0"
+        @click="index = 0; history = []"
       >
         Start Over
       </v-btn>
@@ -117,7 +151,6 @@
 
 <script setup lang="ts">
 import RecipeCardImage from "~/components/Domain/Recipe/RecipeCardImage.vue";
-import { useRecipeTabs } from "~/composables/use-recipe-tabs";
 import type { RecipeSummary } from "~/lib/api/types/recipe";
 
 interface Props {
@@ -131,11 +164,26 @@ const emit = defineEmits<{
   "want-to-try": [recipe: RecipeSummary];
 }>();
 
-const router = useRouter();
-const recipeTabs = useRecipeTabs();
+const auth = useMealieAuth();
 const index = ref(0);
+const history = ref<number[]>([]);
+const toastMsg = ref("");
+
+// Pointer drag state
+const dragging = ref(false);
+const dragStartX = ref(0);
+const dragDelta = ref(0);
 
 const currentRecipe = computed(() => props.recipes[index.value] || null);
+
+const dragStyle = computed(() => {
+  if (!dragDelta.value) return {};
+  const rot = Math.max(-12, Math.min(12, dragDelta.value / 18));
+  return {
+    transform: `translateX(${dragDelta.value}px) rotate(${rot}deg)`,
+    transition: dragging.value ? "none" : "transform 180ms ease",
+  };
+});
 
 watch(
   () => props.recipes.length,
@@ -146,27 +194,76 @@ watch(
   },
 );
 
-function pass() {
+function flashToast(msg: string) {
+  toastMsg.value = msg;
+  setTimeout(() => {
+    if (toastMsg.value === msg) toastMsg.value = "";
+  }, 2000);
+}
+
+function advance() {
+  history.value = [...history.value, index.value];
   index.value += 1;
+}
+
+function undo() {
+  if (!history.value.length) return;
+  const prev = history.value[history.value.length - 1]!;
+  history.value = history.value.slice(0, -1);
+  index.value = prev;
+}
+
+function pass() {
+  advance();
 }
 
 function wantToTry() {
   if (!currentRecipe.value) return;
   emit("want-to-try", currentRecipe.value);
-  index.value += 1;
+  flashToast(`Saved "${currentRecipe.value.name}" to Want to Try Soon`);
+  advance();
 }
 
-function openCurrent() {
+async function scheduleTonight() {
   const recipe = currentRecipe.value;
-  if (!recipe?.slug) return;
-  const path = `/g/${props.groupSlug}/r/${recipe.slug}`;
-  recipeTabs.openTab({
-    slug: recipe.slug,
-    name: recipe.name || recipe.slug,
-    groupSlug: props.groupSlug,
-    route: path,
-  });
-  router.push(path);
+  if (!recipe?.id || !auth.isLoggedIn.value) return;
+  try {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    await $fetch("/api/households/mealplans", {
+      method: "POST",
+      body: { date: todayIso, entryType: "dinner", recipeId: recipe.id },
+      headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
+    });
+    flashToast(`Scheduled "${recipe.name}" for tonight's dinner!`);
+    advance();
+  }
+  catch {
+    flashToast("Could not schedule for tonight.");
+  }
+}
+
+function onPointerDown(e: PointerEvent) {
+  if ((e.target as HTMLElement)?.closest("button")) return;
+  dragging.value = true;
+  dragStartX.value = e.clientX;
+  dragDelta.value = 0;
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!dragging.value) return;
+  dragDelta.value = e.clientX - dragStartX.value;
+}
+
+function onPointerUp() {
+  if (!dragging.value) return;
+  dragging.value = false;
+  if (dragDelta.value > 95) {
+    wantToTry();
+  }
+  else if (dragDelta.value < -95) {
+    pass();
+  }
+  dragDelta.value = 0;
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -181,7 +278,11 @@ function onKeydown(e: KeyboardEvent) {
   }
   else if (e.key === "ArrowUp") {
     e.preventDefault();
-    openCurrent();
+    scheduleTonight();
+  }
+  else if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    undo();
   }
 }
 
@@ -193,17 +294,46 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 .mise-swipe-deck {
   max-width: 520px;
   margin: 0 auto;
+  user-select: none;
 }
 
 .mise-swipe-card {
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.12));
+  border: 1px solid var(--mise-border);
   border-radius: 14px;
   overflow: hidden;
-  background: var(--mise-surface, #ffffff);
+  background: var(--mise-surface);
+  touch-action: pan-y;
+  cursor: grab;
 }
 
 .mise-swipe-media {
   position: relative;
+}
+
+.mise-swipe-stamp {
+  position: absolute;
+  top: 22px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-family: var(--mise-mono);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  border: 2px solid currentColor;
+}
+
+.mise-swipe-stamp--keep {
+  left: 18px;
+  color: var(--mise-green);
+  background: rgba(255, 255, 255, 0.9);
+  transform: rotate(-10deg);
+}
+
+.mise-swipe-stamp--pass {
+  right: 18px;
+  color: #dc2626;
+  background: rgba(255, 255, 255, 0.9);
+  transform: rotate(10deg);
 }
 
 .mise-swipe-counter {
@@ -214,7 +344,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   border-radius: 999px;
   background: rgba(11, 13, 16, 0.72);
   color: #fff;
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 11px;
 }
 
@@ -229,15 +359,15 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .mise-swipe-time {
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 12px;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
   white-space: nowrap;
 }
 
 .mise-swipe-desc {
   font-size: 14px;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -249,23 +379,32 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   padding: 2px 9px;
   border-radius: 999px;
   font-size: 11px;
-  background: var(--mise-surface-2, #f1f5f9);
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
+  background: var(--mise-surface-2);
+  border: 1px solid var(--mise-border);
+}
+
+.mise-swipe-toast {
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--mise-primary-soft);
+  color: var(--mise-primary);
 }
 
 .mise-swipe-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .mise-swipe-empty {
   text-align: center;
   padding: 48px 20px;
-  border: 1px dashed var(--mise-border, rgba(15, 23, 42, 0.16));
+  border: 1px dashed var(--mise-border-strong);
   border-radius: 14px;
-  background: var(--mise-surface, #ffffff);
+  background: var(--mise-surface);
 }
 </style>

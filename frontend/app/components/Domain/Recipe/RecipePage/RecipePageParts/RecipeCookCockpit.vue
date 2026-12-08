@@ -101,7 +101,7 @@
                 </span>
               </label>
 
-              <!-- Mid-cook Low / Out pantry quick pills -->
+              <!-- Mid-cook Low / Out pantry quick pills + 1-tap Restock -->
               <div
                 v-if="ing.food?.id"
                 class="mise-pantry-pills"
@@ -121,6 +121,15 @@
                   @click="setPantryStatus(ing.food.id, 'out')"
                 >
                   Out
+                </button>
+                <button
+                  v-if="pantryOverrides[ing.food.id]"
+                  type="button"
+                  class="mise-pill-mini mise-pill-mini--restock"
+                  :disabled="restockedIds.has(ing.food.id)"
+                  @click="restockToShoppingList(ing.food.id, ing.food.name)"
+                >
+                  {{ restockedIds.has(ing.food.id) ? "Added ✓" : "+ List" }}
                 </button>
               </div>
             </div>
@@ -278,6 +287,7 @@ const auth = useMealieAuth();
 const stepIdx = ref(0);
 const checkedIngs = ref<Set<number>>(new Set());
 const pantryOverrides = ref<Record<string, "low" | "out">>({});
+const restockedIds = ref<Set<string>>(new Set());
 const wakeLockActive = ref(false);
 let wakeLockSentinel: WakeLockSentinel | null = null;
 
@@ -355,6 +365,51 @@ async function setPantryStatus(foodId: string, status: "low" | "out") {
   }
 }
 
+async function restockToShoppingList(foodId: string, foodName: string) {
+  if (!auth.isLoggedIn.value) return;
+  try {
+    const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
+    const lists = await $fetch<{ items: Array<{ id: string }> }>("/api/households/shopping/lists", {
+      params: { perPage: 1 },
+      headers,
+    });
+    const targetId = lists.items?.[0]?.id;
+    if (!targetId) return;
+    await $fetch("/api/households/shopping/items", {
+      method: "POST",
+      body: { shoppingListId: targetId, foodId, note: foodName, quantity: 1 },
+      headers,
+    });
+    const next = new Set(restockedIds.value);
+    next.add(foodId);
+    restockedIds.value = next;
+  }
+  catch {
+    // Non-blocking
+  }
+}
+
+function playTimerChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.6);
+  }
+  catch {
+    // Ignore if autoplay blocked
+  }
+}
+
 function addCustomTimer(seconds: number, label: string) {
   timers.value.push({
     id: nextTimerId++,
@@ -411,6 +466,10 @@ watch(
           for (const t of timers.value) {
             if (t.running && t.remaining > 0) {
               t.remaining -= 1;
+              if (t.remaining === 0) {
+                t.running = false;
+                playTimerChime();
+              }
             }
           }
         }, 1000);
@@ -594,6 +653,12 @@ onUnmounted(() => {
   background: rgba(239, 68, 68, 0.16);
   border-color: #ef4444;
   color: #b91c1c;
+}
+
+.mise-pill-mini--restock {
+  border-color: var(--mise-accent);
+  color: var(--mise-accent);
+  background: var(--mise-primary-soft);
 }
 
 .mise-cockpit__stage {

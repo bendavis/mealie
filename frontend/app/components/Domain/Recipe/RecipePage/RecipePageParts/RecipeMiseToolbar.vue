@@ -68,6 +68,19 @@
         Edit with AI
       </v-btn>
     </div>
+
+    <div
+      v-if="batchTip"
+      class="mise-batch-tip"
+    >
+      <v-icon
+        size="14"
+        color="primary"
+      >
+        mdi-information-outline
+      </v-icon>
+      <span>{{ batchTip }}</span>
+    </div>
   </div>
 </template>
 
@@ -97,6 +110,16 @@ const baseServings = computed(() => {
 });
 
 const targetPeople = computed(() => Math.max(1, Math.round(baseServings.value * (props.scale || 1))));
+
+const batchTip = computed(() => {
+  if (targetPeople.value >= 8) {
+    return `Scaling for ${targetPeople.value} people — split across 2 pans/skillets for even browning; seasonings scale non-linearly so taste before final salting.`;
+  }
+  if (targetPeople.value === 1) {
+    return "Cooking for 1 — watch pan times closely as smaller portions cook ~15% faster.";
+  }
+  return "";
+});
 
 function setPeople(count: number) {
   const safeCount = Math.max(1, count);
@@ -196,5 +219,16 @@ async function toggleWantToTry() {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.mise-batch-tip {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mise-text-muted);
+  padding-top: 6px;
+  border-top: 1px dashed var(--mise-border);
 }
 </style>
