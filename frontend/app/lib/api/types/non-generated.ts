@@ -47,6 +47,7 @@ export enum SSEDataEventStatus {
   Progress = "progress",
   Done = "done",
   Error = "error",
+  Duplicate = "duplicate",
 }
 
 export type PlaceholderKeyword = "$NOW";

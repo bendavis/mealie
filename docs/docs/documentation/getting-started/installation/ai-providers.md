@@ -10,7 +10,7 @@ To set up AI providers, visit your group settings.
 
 [Group Settings Demo](https://demo.mealie.io/group){ .md-button .md-button--primary }
 
-- To enable AI features at all, you *must* set a default provider (e.g. `gpt-5`)
+- To enable AI recipe imports and ingredient parsing, set a default provider (e.g. `gpt-5`)
 - To enable image recognition features, such as creating a recipe from an image, configure a provider capable of image recognition (e.g. `gpt-5`)
 - To enable audio transcription features, such as importing a recipe from a video, configure a provider capable of audio transcriptions (e.g. `whisper-1`)
 
@@ -21,6 +21,25 @@ If you have another provider you'd like to use, such as Azure, you can configure
 Note that some models are capable of handling multiple features (e.g. `gpt-5` can handle both normal chat requests and image recognition requests). You may configure one provider for multiple provider features.
 
 While Mealie has prompts for each AI task, you can customize them with your own instructions if you'd like. See [Custom prompts](#custom-prompts) below.
+
+## TypeSafe Jev
+
+Enter your TypeSafe API key under **Group Settings → TypeSafe Jev**.
+The key enables Jev for members of that group.
+
+- **Search with Jev** in the recipe list evaluates your prompt against all recipes in the group.
+  Results show the match probability and put the highest scores first.
+- **Automatically Assign Tags and Categories** in the recipe editor evaluates the current draft against your existing tags and categories.
+  Jev adds matches above 70% to the draft. You can remove any suggestion before you save.
+- **Plan from Pantry** ranks dinners that use foods marked in stock in your household pantry.
+  Choose a start date, and optionally enter dinner preferences or a maximum recipe time.
+  Select **Add** to put a suggestion on an open dinner date.
+- **Duplicate import checks** compare a single recipe import with similar recipes from the group.
+  Open the existing recipe or select **Import Anyway** when Mealie finds a possible duplicate.
+- **Ingredient parsing** checks uncertain food matches against a shortlist of existing foods.
+  You can review the matched foods in the ingredient parser before you apply them.
+
+Mealie sends the information each decision needs to TypeSafe, such as recipe names, ingredients, recipe instructions, pantry stock statuses, or the query you enter.
 
 ## AI Features
 - The AI Ingredient Parser can be used as an alternative to the NLP and Brute Force parsers. Simply choose the AI parser while parsing ingredients (:octicons-tag-24: v1.7.0)

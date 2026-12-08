@@ -1,0 +1,162 @@
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from textwrap import dedent
+from time import monotonic, sleep
+
+from fastapi.testclient import TestClient
+from pytest import MonkeyPatch, fixture
+
+from mealie.core.config import get_app_settings
+from mealie.services.ai import ask_ai_acp
+from tests.utils import TestUser, api_routes
+
+CHAT = api_routes.ai_chat
+SETTINGS = api_routes.admin_mcp
+
+
+@fixture
+def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    agent = tmp_path / "codex-acp"
+    agent.write_text(
+        f"#!{sys.executable}\n"
+        + dedent("""
+        import json
+        import sys
+        import urllib.request
+        import uuid
+        from pathlib import Path
+
+        sessions = {}
+
+        def send(**message):
+            print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+        def call_mcp(server, name):
+            headers = {header["name"]: header["value"] for header in server["headers"]}
+            headers.update({
+                "Accept": "application/json, text/event-stream",
+                "Content-Type": "application/json",
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": name,
+            })
+            data = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": name,
+                    "arguments": {},
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                        "io.modelcontextprotocol/clientInfo": {"name": "Test Agent", "version": "1"},
+                    },
+                },
+            }
+            request = urllib.request.Request(server["url"], json.dumps(data).encode(), headers)
+            with urllib.request.urlopen(request) as response:
+                result = json.load(response)["result"]
+            return json.loads(result["content"][0]["text"])
+
+        def ask(session_id, tool_call):
+            send(id="permission", method="session/request_permission", params={
+                "sessionId": session_id,
+                "toolCall": tool_call,
+                "options": [
+                    {"optionId": "yes", "kind": "allow_once"},
+                    {"optionId": "no", "kind": "reject_once"},
+                ],
+            })
+            return json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"]
+
+        for line in sys.stdin:
+            message = json.loads(line)
+            method, params = message["method"], message["params"]
+            if method == "initialize":
+                result = {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"resume": {}}}}
+            elif method in ("session/new", "session/resume"):
+                server, = params["mcpServers"]
+                assert server["name"] == "mealie"
+                session_id = params["sessionId"] if method == "session/resume" else str(uuid.uuid4())
+                profile = call_mcp(server, "get_profile")
+                sessions[session_id] = profile["id"]
+                result = {"sessionId": session_id}
+            elif method == "session/prompt":
+                session_id = params["sessionId"]
+                state = Path(session_id)
+                count = int(state.read_text()) + 1 if state.exists() else 1
+                state.write_text(str(count))
+                if params["prompt"][0]["text"].endswith("Ask for permission"):
+                    assert ask(session_id, {"kind": "execute", "title": "Run shell"}) == "no"
+                    assert ask(session_id, {
+                        "kind": "other",
+                        "_meta": {"claudeCode": {"toolName": "mcp__mealie__search_recipes"}},
+                    }) == "yes"
+                send(method="session/update", params={
+                    "sessionId": session_id,
+                    "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": f"{sessions[session_id]} turn {count}"},
+                    },
+                })
+                result = {"stopReason": "end_turn"}
+            else:
+                raise AssertionError(method)
+            send(id=message["id"], result=result)
+        """)
+    )
+    agent.chmod(0o700)
+    monkeypatch.setattr(ask_ai_acp, "PRODUCTION", False)
+    monkeypatch.setattr(get_app_settings(), "ACP_HOME", tmp_path / "agent-data")
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin:{os.environ['PATH']}")
+
+
+def test_ask_ai_acp_permission_scope_restart_and_reset(
+    fake_acp: None, admin_token: dict[str, str], unique_user: TestUser, mcp_client: TestClient
+) -> None:
+    client = mcp_client
+    settings = client.put(SETTINGS, headers=admin_token, json={"enabled": False, "ask_ai_provider": "codex"})
+    assert settings.status_code == 200, settings.text
+    try:
+        assert client.get("/mcp", headers=unique_user.token).status_code == 404
+        assert client.put(SETTINGS, headers=unique_user.token, json={"ask_ai_provider": "api"}).status_code == 403
+        assert client.get(CHAT, headers=unique_user.token).json()["messages"] == []
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            send = pool.submit(client.post, CHAT, headers=unique_user.token, json={"message": "Ask for permission"})
+            deadline = monotonic() + 10
+            while monotonic() < deadline and not send.done():
+                permission = client.get(CHAT, headers=unique_user.token).json()["permission"]
+                if permission:
+                    assert permission["kind"] == "mcp"
+                    assert client.get(CHAT, headers=admin_token).json()["permission"] is None
+                    url = api_routes.ai_chat_permissions_permission_id(permission["id"])
+                    assert client.post(url, headers=admin_token, json={"allow": True}).status_code == 404
+                    assert client.post(url, headers=unique_user.token, json={"allow": True}).status_code == 204
+                    break
+                sleep(0.05)
+            else:
+                send.cancel()
+                raise AssertionError("The ACP agent did not request the Mealie tool permission")
+
+            response = send.result(timeout=10)
+            assert response.status_code == 200, response.text
+            assert response.json()["reply"] == f"{unique_user.user_id} turn 1"
+
+        restart = client.post(api_routes.admin_mcp_ask_ai_restart, headers=admin_token)
+        assert restart.json()["acp_status"] == "running"
+        followup = client.post(CHAT, headers=unique_user.token, json={"message": "Follow up"})
+        assert followup.status_code == 200, followup.text
+        assert followup.json()["reply"] == f"{unique_user.user_id} turn 2"
+        assert len(client.get(CHAT, headers=unique_user.token).json()["messages"]) == 4
+        assert client.get(CHAT, headers=admin_token).json()["messages"] == []
+
+        assert client.delete(CHAT, headers=unique_user.token).status_code == 204
+        assert client.get(CHAT, headers=unique_user.token).json()["messages"] == []
+        new_chat = client.post(CHAT, headers=unique_user.token, json={"message": "Hello"})
+        assert new_chat.json()["reply"] == f"{unique_user.user_id} turn 1"
+    finally:
+        client.delete(CHAT, headers=unique_user.token)
+        client.put(SETTINGS, headers=admin_token, json={"ask_ai_provider": "api"})

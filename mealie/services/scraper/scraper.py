@@ -32,6 +32,7 @@ async def create_from_html(
     on_progress: Callable[[str], Awaitable[None]] | None = None,
     include_tags: bool = False,
     include_categories: bool = False,
+    before_finalize: Callable[[RecipeDraft], Awaitable[None]] | None = None,
 ) -> tuple[RecipeDraft, ScrapedExtras | None]:
     """Main entry point for generating a recipe from a URL. Pass in a URL and
     a RecipeDraft object will be returned if successful. Optionally pass in the HTML to skip fetching it.
@@ -62,6 +63,9 @@ async def create_from_html(
 
     if not new_recipe:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, {"details": ParserErrors.BAD_RECIPE_DATA.value})
+
+    if before_finalize:
+        await before_finalize(new_recipe)
 
     new_recipe = await finalize_scraped_recipe(new_recipe, translator, on_progress=on_progress)
     return new_recipe, extras

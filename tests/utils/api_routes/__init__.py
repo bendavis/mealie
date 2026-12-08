@@ -29,12 +29,22 @@ admin_maintenance_storage = "/api/admin/maintenance/storage"
 """`/api/admin/maintenance/storage`"""
 admin_mcp = "/api/admin/mcp"
 """`/api/admin/mcp`"""
+admin_mcp_ask_ai_restart = "/api/admin/mcp/ask-ai/restart"
+"""`/api/admin/mcp/ask-ai/restart`"""
 admin_users = "/api/admin/users"
 """`/api/admin/users`"""
 admin_users_password_reset_token = "/api/admin/users/password-reset-token"
 """`/api/admin/users/password-reset-token`"""
 admin_users_unlock = "/api/admin/users/unlock"
 """`/api/admin/users/unlock`"""
+ai_chat = "/api/ai/chat"
+"""`/api/ai/chat`"""
+ai_jev_pantry_plan = "/api/ai/jev/pantry-plan"
+"""`/api/ai/jev/pantry-plan`"""
+ai_jev_search = "/api/ai/jev/search"
+"""`/api/ai/jev/search`"""
+ai_jev_settings = "/api/ai/jev/settings"
+"""`/api/ai/jev/settings`"""
 app_about = "/api/app/about"
 """`/api/app/about`"""
 app_about_branding_logo = "/api/app/about/branding-logo"
@@ -281,6 +291,16 @@ def admin_households_item_id(item_id):
 def admin_users_item_id(item_id):
     """`/api/admin/users/{item_id}`"""
     return f"{prefix}/admin/users/{item_id}"
+
+
+def ai_chat_permissions_permission_id(permission_id):
+    """`/api/ai/chat/permissions/{permission_id}`"""
+    return f"{prefix}/ai/chat/permissions/{permission_id}"
+
+
+def ai_jev_recipes_slug_organizers(slug):
+    """`/api/ai/jev/recipes/{slug}/organizers`"""
+    return f"{prefix}/ai/jev/recipes/{slug}/organizers"
 
 
 def comments_item_id(item_id):

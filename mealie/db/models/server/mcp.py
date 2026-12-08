@@ -1,6 +1,7 @@
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from mealie.db.models._model_base import SqlAlchemyBase
@@ -11,6 +12,18 @@ class McpSetting(SqlAlchemyBase):
     __tablename__ = "mcp_settings"
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ask_ai_provider: Mapped[str] = mapped_column(String(16), nullable=False, server_default="api", default="api")
+
+
+class AskAiConversation(SqlAlchemyBase):
+    __tablename__ = "ask_ai_conversations"
+
+    user_id: Mapped[UUID] = mapped_column(GUID, ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    household_id: Mapped[UUID] = mapped_column(GUID, ForeignKey("households.id", ondelete="CASCADE"))
+    group_id: Mapped[UUID] = mapped_column(GUID, ForeignKey("groups.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(16))
+    session_id: Mapped[str] = mapped_column(String(255))
+    messages: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
 
 
 class McpClient(SqlAlchemyBase):

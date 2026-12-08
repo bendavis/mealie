@@ -156,6 +156,12 @@
         </v-alert>
       </v-expand-transition>
     </div>
+    <RecipeImportDuplicateDialog
+      :match="duplicate"
+      :group-slug="groupSlug"
+      @dismiss="dismiss"
+      @continue="importAnyway"
+    />
   </v-form>
 </template>
 
@@ -164,6 +170,8 @@ import type { AxiosResponse } from "axios";
 import { useTagStore } from "~/composables/store/use-tag-store";
 import { useUserApi } from "~/composables/api";
 import { useGroupSelf } from "~/composables/use-groups";
+import RecipeImportDuplicateDialog from "~/components/Domain/Recipe/RecipeImportDuplicateDialog.vue";
+import { useRecipeImportDuplicate } from "~/composables/use-recipe-import-duplicate";
 import { useNewRecipeOptions } from "~/composables/use-new-recipe-options";
 import { validators } from "~/composables/use-validators";
 import type { VForm } from "~/types/auto-forms";
@@ -191,6 +199,8 @@ const aiEnabled = computed(() => !!group.value?.aiProviderSettings?.aiEnabled);
 
 const api = useUserApi();
 const tags = useTagStore();
+
+const { duplicate, catchDuplicate, dismiss, importAnyway } = useRecipeImportDuplicate();
 
 const {
   importKeywordsAsTags,
@@ -240,7 +250,7 @@ function handleIsEditJson() {
 handleIsEditJson();
 
 const createStatus = ref<string | null>(null);
-async function createFromHtmlOrJson(htmlOrJsonData: string | object | null, importKeywordsAsTags: boolean, importCategories: boolean, url: string | null = null) {
+async function createFromHtmlOrJson(htmlOrJsonData: string | object | null, importKeywordsAsTags: boolean, importCategories: boolean, url: string | null = null, checkDuplicates = true) {
   if (!htmlOrJsonData) {
     return;
   }
@@ -267,8 +277,13 @@ async function createFromHtmlOrJson(htmlOrJsonData: string | object | null, impo
     importCategories,
     url,
     (message: string) => createStatus.value = message,
+    checkDuplicates,
   );
   createStatus.value = null;
+  if (catchDuplicate(error, () => createFromHtmlOrJson(dataString, importKeywordsAsTags, importCategories, url, false))) {
+    state.loading = false;
+    return;
+  }
   state.errorMessage = error?.message || "";
   handleResponse(response, importKeywordsAsTags);
 }

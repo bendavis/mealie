@@ -1,5 +1,7 @@
 import re as re
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from math import ceil
 from typing import Self
@@ -14,7 +16,11 @@ from sqlalchemy.exc import IntegrityError
 
 from mealie.db.models.household import Household, HouseholdToRecipe
 from mealie.db.models.recipe.category import Category
-from mealie.db.models.recipe.ingredient import RecipeIngredientModel, RecipeIngredientSubstitutionModel
+from mealie.db.models.recipe.ingredient import (
+    IngredientFoodModel,
+    RecipeIngredientModel,
+    RecipeIngredientSubstitutionModel,
+)
 from mealie.db.models.recipe.recipe import RecipeModel
 from mealie.db.models.recipe.tag import Tag
 from mealie.db.models.recipe.tool import Tool
@@ -35,9 +41,57 @@ from ._recipe_suggestions import RecipeSuggestionMixin
 from .repository_generic import HouseholdRepositoryGeneric
 
 
+@dataclass
+class RecipeSearchCandidate:
+    name: str
+    slug: str
+    id: UUID
+    source_url: str | None
+    total_time_seconds: int | None
+    ingredients: list[str] = dataclass_field(default_factory=list)
+    foods: dict[UUID, str] = dataclass_field(default_factory=dict)
+
+
 class RepositoryRecipes(RecipeSuggestionMixin, HouseholdRepositoryGeneric[RecipeOut, RecipeModel]):
     user_id: UUID4 | None = None
     _last_made_household_id: UUID4 | None = None
+
+    def get_search_candidates(self) -> list[RecipeSearchCandidate]:
+        ingredient = RecipeIngredientModel
+        query = (
+            sa.select(
+                self.model.id,
+                self.model.name,
+                self.model.slug,
+                self.model.org_url,
+                self.model.total_time_seconds,
+                IngredientFoodModel.id,
+                IngredientFoodModel.name,
+                ingredient.original_text,
+                ingredient.note,
+            )
+            .select_from(self.model)
+            .where(
+                self.model.household_id.is_not(None),
+                *(getattr(self.model, key) == value for key, value in self._filter_builder().items()),
+            )
+            .outerjoin(ingredient, ingredient.recipe_id == self.model.id)
+            .outerjoin(
+                IngredientFoodModel,
+                (IngredientFoodModel.id == ingredient.food_id) & (IngredientFoodModel.group_id == self.model.group_id),
+            )
+            .order_by(self.model.id, ingredient.position)
+        )
+        candidates: dict[UUID, RecipeSearchCandidate] = {}
+        for recipe_id, name, slug, source_url, duration, food_id, food, original, note in self.session.execute(query):
+            if recipe_id not in candidates:
+                candidates[recipe_id] = RecipeSearchCandidate(name, slug, recipe_id, source_url, duration)
+            if food_id and food:
+                candidates[recipe_id].foods[food_id] = food
+            text = ", ".join(part for part in (food, note) if part) or original
+            if text and text.strip():
+                candidates[recipe_id].ingredients.append(text)
+        return list(candidates.values())
 
     @property
     def column_aliases(self) -> dict[str, sa.ColumnElement]:

@@ -44,6 +44,7 @@ from mealie.db.models.server.mcp import (
     McpToken,
 )
 from mealie.db.models.users.users import User
+from mealie.schema.ai.mise_ai import AskAiProvider
 
 SCOPES = (
     "profile:read",
@@ -166,16 +167,24 @@ def _effective_scopes(issued_scopes: list[str], grant: McpGrant) -> list[str]:
     return [scope for scope in issued_scopes if scope in allowed]
 
 
-def set_mcp_enabled(session: Session, enabled: bool) -> None:
+def ask_ai_provider(session: Session) -> AskAiProvider:
+    row = session.get(McpSetting, 1)
+    return AskAiProvider(row.ask_ai_provider) if row else AskAiProvider.api
+
+
+def set_mcp_enabled(session: Session, enabled: bool | None, ask_ai: AskAiProvider | None = None) -> None:
     row = session.get(McpSetting, 1)
     if row is None:
         row = McpSetting(id=1, enabled=False)
         session.add(row)
-    if row.enabled and not enabled:
+    if row.enabled and enabled is False:
         now = utcnow()
         session.query(McpGrant).filter(McpGrant.revoked_at.is_(None)).update({McpGrant.revoked_at: now})
         session.query(McpToken).filter(McpToken.revoked_at.is_(None)).update({McpToken.revoked_at: now})
-    row.enabled = enabled
+    if enabled is not None:
+        row.enabled = enabled
+    if ask_ai is not None:
+        row.ask_ai_provider = ask_ai.value
     session.commit()
 
 

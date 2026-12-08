@@ -1,8 +1,54 @@
 from datetime import date
+from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
+from pydantic import BaseModel
+
 from mealie.schema._mealie.mealie_model import MealieModel, MealieOutModel
+
+
+class AskAiProvider(StrEnum):
+    api = "api"
+    claude = "claude"
+    codex = "codex"
+    agy = "agy"
+
+
+class McpSettingRequest(BaseModel):
+    enabled: bool | None = None
+    ask_ai_provider: AskAiProvider | None = None
+
+
+class McpSettingResponse(BaseModel):
+    enabled: bool
+    url: str | None
+    configuration_error: str | None
+    ask_ai_provider: AskAiProvider
+    acp_status: Literal["disabled", "starting", "running", "restarting", "unavailable"]
+    acp_configuration_error: str | None
+
+
+class AiChatMessage(MealieOutModel):
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class AiChatPermission(MealieOutModel):
+    id: str
+    kind: Literal["mcp", "web_search"]
+    title: str
+
+
+class AiChatPermissionUpdate(MealieModel):
+    allow: bool
+
+
+class AiChatState(MealieOutModel):
+    provider: AskAiProvider
+    messages: list[AiChatMessage] = []
+    busy: bool = False
+    permission: AiChatPermission | None = None
 
 
 class AiScreenContext(MealieModel):

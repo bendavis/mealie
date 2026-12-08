@@ -175,6 +175,11 @@ class AIProviderSettings(SqlAlchemyBase, BaseMixins):
     )
 
     enrich_non_ai_imports: orm.Mapped[bool] = orm.mapped_column(sa.Boolean, default=False, server_default=sa.false())
+    jev_key_encrypted: orm.Mapped[str | None] = orm.mapped_column(sa.Text)
+
+    @property
+    def jev_configured(self) -> bool:
+        return bool(self.jev_key_encrypted)
 
     @auto_init()
     def __init__(self, **_) -> None:
