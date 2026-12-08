@@ -1,177 +1,220 @@
 <template>
-  <div class="mise-swipe-deck">
-    <div
-      v-if="currentRecipe"
-      class="mise-swipe-card"
-      :class="{ 'mise-swipe-card--dragging': dragging }"
-      :style="dragStyle"
-      @dragstart.prevent
-      @pointerdown="onPointerDown"
-    >
-      <div class="mise-swipe-media">
-        <RecipeCardImage
-          v-if="currentRecipe.id"
-          :recipe-id="currentRecipe.id"
-          :slug="currentRecipe.slug"
-          :image-version="currentRecipe.image"
-          large
-          :height="320"
-          :min-height="320"
-        />
-        <div
-          v-if="dragDelta > 45"
-          class="mise-swipe-stamp mise-swipe-stamp--keep"
-        >
-          WANT TO TRY
+  <div class="mise-swipe-layout">
+    <div class="mise-swipe-stage">
+      <div
+        v-if="currentRecipe"
+        class="mise-swipe-card"
+        :class="{ 'mise-swipe-card--dragging': dragging }"
+        :style="dragStyle"
+        @dragstart.prevent
+        @pointerdown="onPointerDown"
+      >
+        <div class="mise-swipe-media">
+          <RecipeCardImage
+            v-if="currentRecipe.id"
+            :recipe-id="currentRecipe.id"
+            :slug="currentRecipe.slug"
+            :image-version="currentRecipe.image"
+            large
+            :height="320"
+            :min-height="320"
+          />
+          <div
+            v-if="dragDelta > 45"
+            class="mise-swipe-stamp mise-swipe-stamp--keep"
+          >
+            WANT TO TRY
+          </div>
+          <div
+            v-else-if="dragDelta < -45"
+            class="mise-swipe-stamp mise-swipe-stamp--pass"
+          >
+            PASS
+          </div>
+          <div class="mise-swipe-counter">
+            {{ index + 1 }} / {{ recipes.length }}
+          </div>
         </div>
-        <div
-          v-else-if="dragDelta < -45"
-          class="mise-swipe-stamp mise-swipe-stamp--pass"
-        >
-          PASS
-        </div>
-        <div class="mise-swipe-counter">
-          {{ index + 1 }} / {{ recipes.length }}
+
+        <div class="mise-swipe-body">
+          <div class="d-flex align-center justify-space-between ga-2 mb-1">
+            <h3 class="mise-swipe-title">
+              {{ currentRecipe.name }}
+            </h3>
+            <span
+              v-if="currentRecipe.totalTime"
+              class="mise-swipe-time"
+            >
+              {{ currentRecipe.totalTime }}
+            </span>
+          </div>
+
+          <p
+            v-if="currentRecipe.description"
+            class="mise-swipe-desc"
+          >
+            {{ currentRecipe.description }}
+          </p>
+
+          <div class="d-flex flex-wrap ga-1 mt-3">
+            <span
+              v-for="cat in (currentRecipe.recipeCategory || []).slice(0, 3)"
+              :key="cat.id"
+              class="mise-swipe-pill"
+            >
+              {{ cat.name }}
+            </span>
+            <span
+              v-for="tag in (currentRecipe.tags || []).slice(0, 3)"
+              :key="tag.id"
+              class="mise-swipe-pill"
+            >
+              #{{ tag.name }}
+            </span>
+          </div>
+
+          <div
+            v-if="toastMsg"
+            class="mise-swipe-toast mt-3"
+          >
+            {{ toastMsg }}
+          </div>
+
+          <div class="mise-swipe-actions mt-5">
+            <v-btn
+              variant="outlined"
+              rounded="pill"
+              size="small"
+              icon
+              :disabled="history.length === 0"
+              aria-label="Undo last swipe"
+              @click="undo"
+            >
+              <v-icon size="18">
+                {{ $miseIcons.undo }}
+              </v-icon>
+            </v-btn>
+            <v-btn
+              variant="outlined"
+              rounded="pill"
+              :prepend-icon="$miseIcons.close"
+              @click="pass"
+            >
+              Pass
+            </v-btn>
+            <v-btn
+              variant="tonal"
+              rounded="pill"
+              :prepend-icon="$miseIcons.calendarPlus"
+              @click="scheduleTonight"
+            >
+              Tonight
+            </v-btn>
+            <v-btn
+              color="primary"
+              variant="flat"
+              rounded="pill"
+              :prepend-icon="$miseIcons.bookmarkPlus"
+              @click="wantToTry"
+            >
+              Want to Try
+            </v-btn>
+          </div>
         </div>
       </div>
 
-      <div class="mise-swipe-body">
-        <div class="d-flex align-center justify-space-between ga-2 mb-1">
-          <h3 class="mise-swipe-title">
-            {{ currentRecipe.name }}
-          </h3>
-          <span
-            v-if="currentRecipe.totalTime"
-            class="mise-swipe-time"
-          >
-            {{ currentRecipe.totalTime }}
-          </span>
-        </div>
-
-        <p
-          v-if="currentRecipe.description"
-          class="mise-swipe-desc"
+      <div
+        v-else
+        class="mise-swipe-empty"
+      >
+        <v-icon
+          size="42"
+          color="primary"
+          class="mb-2"
         >
-          {{ currentRecipe.description }}
-        </p>
-
-        <div class="d-flex flex-wrap ga-1 mt-3">
-          <span
-            v-for="cat in (currentRecipe.recipeCategory || []).slice(0, 3)"
-            :key="cat.id"
-            class="mise-swipe-pill"
-          >
-            {{ cat.name }}
-          </span>
-          <span
-            v-for="tag in (currentRecipe.tags || []).slice(0, 3)"
-            :key="tag.id"
-            class="mise-swipe-pill"
-          >
-            #{{ tag.name }}
-          </span>
+          {{ $miseIcons.checkCircleOutline }}
+        </v-icon>
+        <div class="text-subtitle-1 font-weight-semibold">
+          You've reviewed all {{ recipes.length }} recipes in this filter
         </div>
-
-        <div
-          v-if="toastMsg"
-          class="mise-swipe-toast mt-3"
+        <v-btn
+          class="mt-3"
+          variant="outlined"
+          size="small"
+          @click="index = 0; history = []"
         >
-          {{ toastMsg }}
-        </div>
-
-        <div class="mise-swipe-actions mt-5">
-          <v-btn
-            variant="outlined"
-            rounded="pill"
-            size="small"
-            icon
-            :disabled="history.length === 0"
-            aria-label="Undo last swipe"
-            @click="undo"
-          >
-            <v-icon size="18">
-              {{ $miseIcons.undo }}
-            </v-icon>
-          </v-btn>
-          <v-btn
-            variant="outlined"
-            rounded="pill"
-            :prepend-icon="$miseIcons.close"
-            @click="pass"
-          >
-            Pass
-          </v-btn>
-          <v-btn
-            variant="tonal"
-            rounded="pill"
-            :prepend-icon="$miseIcons.calendarPlus"
-            @click="scheduleTonight"
-          >
-            Tonight
-          </v-btn>
-          <v-btn
-            color="primary"
-            variant="flat"
-            rounded="pill"
-            :prepend-icon="$miseIcons.bookmarkPlus"
-            @click="wantToTry"
-          >
-            Want to Try
-          </v-btn>
-        </div>
+          Start Over
+        </v-btn>
       </div>
     </div>
 
-    <div
-      v-else
-      class="mise-swipe-empty"
-    >
-      <v-icon
-        size="42"
-        color="primary"
-        class="mb-2"
-      >
-        {{ $miseIcons.checkCircleOutline }}
-      </v-icon>
-      <div class="text-subtitle-1 font-weight-semibold">
-        You've reviewed all {{ recipes.length }} recipes in this filter
-      </div>
-      <v-btn
-        class="mt-3"
-        variant="outlined"
-        size="small"
-        @click="index = 0; history = []"
-      >
-        Start Over
-      </v-btn>
-    </div>
-
-    <!-- Live Queued to Plan Tray -->
-    <div
-      v-if="sessionQueued.length > 0"
-      class="mise-swipe-queue mt-4"
-    >
-      <div class="d-flex align-center justify-space-between ga-2 mb-2">
+    <!-- Right Rail on Desktop / Below on Mobile: Queued to Plan with Thumbnails -->
+    <aside class="mise-swipe-queue">
+      <div class="d-flex align-center justify-space-between ga-2 mb-3">
         <span class="mise-queue-label">QUEUED TO PLAN ({{ sessionQueued.length }})</span>
         <v-btn
+          v-if="sessionQueued.length > 0"
           color="primary"
           variant="tonal"
           size="x-small"
           to="/household/mealplan/planner"
         >
-          Assign Dates in Planner →
+          Assign Dates →
         </v-btn>
       </div>
-      <div class="d-flex flex-wrap ga-1">
-        <span
+
+      <div
+        v-if="sessionQueued.length === 0"
+        class="mise-swipe-queue-empty"
+      >
+        Swipe right (or press <code>→</code>) on dishes you want to make this week. They'll stack here with photos ready to slot into your Meal Planner.
+      </div>
+
+      <div
+        v-else
+        class="mise-swipe-queue-list"
+      >
+        <div
           v-for="rec in sessionQueued"
           :key="rec.id"
-          class="mise-swipe-pill"
+          class="mise-swipe-queue-row"
         >
-          {{ rec.name }}
-        </span>
+          <div class="mise-swipe-queue-thumb">
+            <RecipeCardImage
+              v-if="rec.id"
+              :recipe-id="rec.id"
+              :slug="rec.slug"
+              :image-version="rec.image"
+              tiny
+              :height="38"
+              :min-height="38"
+            />
+          </div>
+          <div class="min-w-0 flex-1">
+            <NuxtLink
+              :to="`/g/${groupSlug}/r/${rec.slug}`"
+              class="mise-swipe-queue-title text-truncate d-block"
+            >
+              {{ rec.name }}
+            </NuxtLink>
+            <div
+              v-if="rec.totalTime"
+              class="mise-swipe-queue-time"
+            >
+              {{ rec.totalTime }}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="mise-swipe-queue-rm"
+            aria-label="Remove from queue"
+            @click="removeQueued(rec)"
+          >
+            ×
+          </button>
+        </div>
       </div>
-    </div>
+    </aside>
   </div>
 </template>
 
@@ -249,10 +292,24 @@ function wantToTry() {
   const rec = currentRecipe.value;
   emit("want-to-try", rec);
   if (!sessionQueued.value.some(r => r.id === rec.id)) {
-    sessionQueued.value = [...sessionQueued.value, rec];
+    sessionQueued.value = [rec, ...sessionQueued.value];
   }
   flashToast(`Queued "${rec.name}" — assign a day in Meal Planner!`);
   advance();
+}
+
+async function removeQueued(rec: RecipeSummary) {
+  sessionQueued.value = sessionQueued.value.filter(r => r.id !== rec.id);
+  if (!rec.slug || !auth.loggedIn.value) return;
+  try {
+    await $fetch(`/api/households/self/recipes/${rec.slug}/want-to-try`, {
+      method: "DELETE",
+      headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
+    });
+  }
+  catch {
+    // Non-blocking
+  }
 }
 
 async function scheduleTonight() {
@@ -337,10 +394,25 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.mise-swipe-deck {
-  max-width: 520px;
+.mise-swipe-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 520px) minmax(280px, 1fr);
+  gap: 20px;
+  align-items: start;
+  max-width: 980px;
   margin: 0 auto;
   user-select: none;
+}
+
+@media (max-width: 860px) {
+  .mise-swipe-layout {
+    grid-template-columns: 1fr;
+    max-width: 520px;
+  }
+}
+
+.mise-swipe-stage {
+  min-width: 0;
 }
 
 .mise-swipe-card {
@@ -464,10 +536,73 @@ onUnmounted(() => {
 }
 
 .mise-swipe-queue {
-  padding: 12px 14px;
-  border-radius: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
   border: 1px solid var(--mise-border);
   background: var(--mise-surface);
+}
+
+.mise-swipe-queue-empty {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mise-text-muted);
+  padding: 12px 0;
+}
+
+.mise-swipe-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.mise-swipe-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--mise-bg);
+  border: 1px solid var(--mise-border);
+}
+
+.mise-swipe-queue-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.mise-swipe-queue-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mise-text);
+  text-decoration: none;
+}
+
+.mise-swipe-queue-title:hover {
+  color: var(--mise-accent);
+}
+
+.mise-swipe-queue-time {
+  font-family: var(--mise-mono);
+  font-size: 11px;
+  color: var(--mise-text-faint);
+}
+
+.mise-swipe-queue-rm {
+  border: none;
+  background: transparent;
+  color: var(--mise-text-faint);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.mise-swipe-queue-rm:hover {
+  color: var(--mise-accent);
 }
 
 .mise-queue-label {

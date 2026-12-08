@@ -27,12 +27,24 @@
         class="mise-queue-card"
       >
         <div class="d-flex align-center justify-space-between ga-2 mb-2">
-          <NuxtLink
-            :to="`/g/${groupSlug}/r/${item.slug}`"
-            class="mise-queue-name text-truncate"
-          >
-            {{ item.name }}
-          </NuxtLink>
+          <div class="d-flex align-center ga-2 min-w-0">
+            <div class="mise-queue-thumb">
+              <RecipeCardImage
+                :recipe-id="item.recipeId"
+                :slug="item.slug"
+                :image-version="item.image"
+                tiny
+                :height="34"
+                :min-height="34"
+              />
+            </div>
+            <NuxtLink
+              :to="`/g/${groupSlug}/r/${item.slug}`"
+              class="mise-queue-name text-truncate"
+            >
+              {{ item.name }}
+            </NuxtLink>
+          </div>
           <button
             type="button"
             class="mise-queue-remove"
@@ -62,10 +74,13 @@
 </template>
 
 <script setup lang="ts">
+import RecipeCardImage from "~/components/Domain/Recipe/RecipeCardImage.vue";
+
 interface QueuedRecipe {
   recipeId: string;
   slug: string;
   name: string;
+  image?: unknown;
 }
 
 const emit = defineEmits<{
@@ -107,7 +122,7 @@ async function loadQueue() {
     }
     const idSet = new Set(raw.map(r => r.recipeId));
     // Resolve recipe names/slugs from library
-    const res = await $fetch<{ items: Array<{ id: string; slug: string; name: string }> }>("/api/recipes", {
+    const res = await $fetch<{ items: Array<{ id: string; slug: string; name: string; image?: unknown }> }>("/api/recipes", {
       params: { perPage: 200 },
       headers,
     });
@@ -115,7 +130,7 @@ async function loadQueue() {
     queuedRecipes.value = raw
       .map((item) => {
         const rec = byId.get(item.recipeId);
-        return rec ? { recipeId: rec.id, slug: rec.slug, name: rec.name } : null;
+        return rec ? { recipeId: rec.id, slug: rec.slug, name: rec.name, image: rec.image } : null;
       })
       .filter((x): x is QueuedRecipe => Boolean(x && idSet.has(x.recipeId)));
   }
@@ -214,6 +229,14 @@ onMounted(loadQueue);
   border-radius: 8px;
   border: 1px solid var(--mise-border);
   background: var(--mise-bg);
+}
+
+.mise-queue-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .mise-queue-name {
