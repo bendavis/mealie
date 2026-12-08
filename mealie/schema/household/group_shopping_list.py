@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import UUID4, ConfigDict, field_validator, model_validator
+from pydantic import UUID4, ConfigDict, Field, NonNegativeFloat, field_validator, model_validator
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
 
@@ -20,7 +20,9 @@ from mealie.schema._mealie.types import NoneFloat
 from mealie.schema.labels.multi_purpose_label import MultiPurposeLabelSummary
 from mealie.schema.recipe.recipe import RecipeSummary
 from mealie.schema.recipe.recipe_ingredient import (
+    IngredientFoodCreate,
     IngredientFoodOut,
+    IngredientFoodSummary,
     IngredientUnitOut,
     RecipeIngredient,
     RecipeIngredientBase,
@@ -54,6 +56,13 @@ class ShoppingListItemRecipeRefOut(ShoppingListItemRecipeRefUpdate, MealieOutMod
     model_config = ConfigDict(from_attributes=True)
 
 
+class ShoppingListIngredientAlternative(MealieModel):
+    food: IngredientFoodSummary
+    quantity: NonNegativeFloat = Field(allow_inf_nan=False)
+    unit: IngredientUnitOut | None = None
+    note: str | None = None
+
+
 class ShoppingListItemBase(RecipeIngredientBase):
     shopping_list_id: UUID4
     checked: bool = False
@@ -64,6 +73,12 @@ class ShoppingListItemBase(RecipeIngredientBase):
     food_id: UUID4 | None = None
     label_id: UUID4 | None = None
     unit_id: UUID4 | None = None
+    alternatives: list[ShoppingListIngredientAlternative] = []
+
+    @field_validator("alternatives", mode="before")
+    @classmethod
+    def default_alternatives(cls, value):
+        return value or []
 
     extras: dict | None = {}
 
@@ -115,6 +130,22 @@ class ShoppingListItemOut(ShoppingListItemBase, MealieOutModel):
 
     created_at: datetime | None = None
     updated_at: datetime | None = UpdatedAtField(None)
+
+    @model_validator(mode="after")
+    def render_alternatives(self):
+        if self.alternatives:
+            self.display = self._format_with_alternatives(
+                [
+                    RecipeIngredientBase(
+                        quantity=option.quantity,
+                        unit=option.unit,
+                        food=IngredientFoodCreate(name=option.food.name, plural_name=option.food.plural_name),
+                        note=option.note,
+                    )
+                    for option in self.alternatives
+                ]
+            )
+        return self
 
     @model_validator(mode="after")
     def populate_missing_label(self):

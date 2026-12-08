@@ -126,6 +126,7 @@ class RepositoryUnit(GroupRepositoryGeneric[IngredientUnitOut, IngredientUnitMod
         to_model = self._get_unit(to_unit)
 
         to_model.ingredients += from_model.ingredients
+        to_model.alternatives += from_model.alternatives
 
         # Shopping list items reference the unit directly rather than through the ingredients
         # relationship, so they have to be repointed explicitly. Without this the delete below

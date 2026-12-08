@@ -161,6 +161,7 @@ export function makeShoppingListItem(overrides: Partial<ShoppingListItemOut> = {
     extras: null,
     label: null,
     recipeReferences: [],
+    alternatives: [],
     createdAt: null,
     updatedAt: null,
     ...overrides,

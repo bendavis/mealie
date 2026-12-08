@@ -2,7 +2,7 @@ import { describe, test, expect, vi, beforeEach } from "vitest";
 import type { RecipeIngredient } from "~/lib/api/types/recipe";
 import { useIngredientTextParser } from "../use-recipe-ingredients";
 import { useLocales } from "~/composables/use-locales";
-import { makeRecipe } from "~/tests/factories";
+import { makeIngredientUnit, makeRecipe } from "~/tests/factories";
 
 vi.mock("~/composables/use-locales");
 
@@ -36,6 +36,21 @@ describe("parseIngredientText", () => {
     const ingredient = createRecipeIngredient({ note: "custom note" });
 
     expect(parseIngredientText(ingredient)).toContain("custom note");
+  });
+
+  test("scales each alternative using its own quantity and unit", () => {
+    const ingredient = createRecipeIngredient({
+      quantity: 0.5,
+      food: { name: "table salt" },
+      unit: { name: "tsp" },
+      substitutions: [{
+        substituteFood: { id: "kosher", name: "kosher salt", pluralName: null },
+        alternativeQuantity: 1.5,
+        alternativeUnit: makeIngredientUnit({ id: "gram", name: "g" }),
+      }],
+    });
+
+    expect(parseIngredientText(ingredient, 2, false)).toBe("1 tsp table salt or 3 g kosher salt");
   });
 
   test("ingredient text with fraction", () => {

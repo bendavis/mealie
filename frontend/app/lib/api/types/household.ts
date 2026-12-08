@@ -523,7 +523,10 @@ export interface RecipeCommentUser {
 export interface RecipeIngredientSubstitution {
   substituteFoodId?: string | null;
   note?: string | null;
+  alternativeQuantity?: number | null;
+  alternativeUnitId?: string | null;
   substituteFood?: IngredientFoodSummary | null;
+  alternativeUnit?: IngredientUnitOut | null;
 }
 export interface ShoppingListAddRecipeParamsBulk {
   recipeIncrementQuantity?: number;
@@ -538,6 +541,12 @@ export interface ShoppingListCreate {
   createdAt?: string | null;
   updatedAt?: string | null;
 }
+export interface ShoppingListIngredientAlternative {
+  food: IngredientFoodSummary;
+  quantity: number;
+  unit?: IngredientUnitOut | null;
+  note?: string | null;
+}
 export interface ShoppingListItemBase {
   quantity?: number;
   unit?: IngredientUnitOut | IngredientUnitCreate | null;
@@ -551,6 +560,7 @@ export interface ShoppingListItemBase {
   foodId?: string | null;
   labelId?: string | null;
   unitId?: string | null;
+  alternatives?: ShoppingListIngredientAlternative[];
   extras?: {
     [k: string]: unknown;
   } | null;
@@ -568,6 +578,7 @@ export interface ShoppingListItemCreate {
   foodId?: string | null;
   labelId?: string | null;
   unitId?: string | null;
+  alternatives?: ShoppingListIngredientAlternative[];
   extras?: {
     [k: string]: unknown;
   } | null;
@@ -593,6 +604,7 @@ export interface ShoppingListItemOut {
   foodId: string | null;
   labelId: string | null;
   unitId: string | null;
+  alternatives: ShoppingListIngredientAlternative[];
   extras: {
     [k: string]: unknown;
   } | null;
@@ -633,6 +645,7 @@ export interface ShoppingListItemUpdate {
   foodId?: string | null;
   labelId?: string | null;
   unitId?: string | null;
+  alternatives?: ShoppingListIngredientAlternative[];
   extras?: {
     [k: string]: unknown;
   } | null;
@@ -651,6 +664,7 @@ export interface ShoppingListItemUpdateBulk {
   foodId?: string | null;
   labelId?: string | null;
   unitId?: string | null;
+  alternatives?: ShoppingListIngredientAlternative[];
   extras?: {
     [k: string]: unknown;
   } | null;

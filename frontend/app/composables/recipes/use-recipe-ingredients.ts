@@ -2,6 +2,22 @@ import { useFraction } from "./use-fraction";
 import { useLocales } from "../use-locales";
 import type { IngredientFoodCreate, IngredientUnitCreate, IngredientFoodOut, IngredientFoodSummary, IngredientUnitOut, RecipeDraft, RecipeIngredient } from "~/lib/api/types/recipe";
 
+import type { ShoppingListIngredientAlternative } from "~/lib/api/types/household";
+
+type IngredientWithAlternatives = RecipeIngredient & { alternatives?: ShoppingListIngredientAlternative[] };
+
+export function ingredientAlternatives(ingredient: IngredientWithAlternatives): ShoppingListIngredientAlternative[] {
+  return ingredient.alternatives ?? (ingredient.substitutions ?? []).flatMap((option) => {
+    if (option.alternativeQuantity == null || !option.substituteFood) return [];
+    return [{
+      food: option.substituteFood,
+      quantity: option.alternativeQuantity,
+      unit: option.alternativeUnit,
+      note: option.note,
+    }];
+  });
+}
+
 const { frac } = useFraction();
 
 const FRAC_MIN_DENOM = 10;
@@ -89,6 +105,7 @@ export function useFoodPlurality() {
 
 export function useIngredientTextParser() {
   const { shouldPluralizeFood } = useFoodPlurality();
+  const { i18n } = useLocales();
 
   function useParsedIngredientText(ingredient: RecipeIngredient, scale = 1, includeFormating = true, groupSlug?: string): ParsedIngredientText {
     const { quantity, food, unit, note, referencedRecipe } = ingredient;
@@ -140,11 +157,23 @@ export function useIngredientTextParser() {
     };
   };
 
-  function parseIngredientText(ingredient: RecipeIngredient, scale = 1, includeFormating = true): string {
-    const { quantity, unit, name, note } = useParsedIngredientText(ingredient, scale, includeFormating);
+  function formatAlternatives(ingredient: IngredientWithAlternatives, scale = 1, includeFormatting = true): string {
+    const separator = ` ${i18n?.t("login.or") ?? "or"} `;
+    return ingredientAlternatives(ingredient).map((alternative) => {
+      const { quantity, unit, name, note } = useParsedIngredientText(alternative, scale, includeFormatting);
+      return [quantity, unit, name, note].filter(Boolean).join(" ");
+    }).join(separator);
+  }
 
-    return `${quantity || ""} ${unit || ""} ${name || ""} ${note || ""}`.replace(/ {2,}/g, " ").trim();
-  };
+  function parseIngredientText(
+    ingredient: IngredientWithAlternatives, scale = 1, includeFormatting = true, includeNote = true,
+  ): string {
+    const { quantity, unit, name, note } = useParsedIngredientText(ingredient, scale, includeFormatting);
+    const alternatives = formatAlternatives(ingredient, scale, includeFormatting);
+    const primary = [quantity, unit, name].filter(Boolean).join(" ");
+    const options = alternatives ? `${primary} ${i18n?.t("login.or") ?? "or"} ${alternatives}` : primary;
+    return [options, includeNote ? note : undefined].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim();
+  }
 
   function ingredientToParserString(ingredient: RecipeIngredient): string {
     if (ingredient.originalText) {
@@ -158,12 +187,14 @@ export function useIngredientTextParser() {
       return ingredient.note || "";
     }
 
-    return parseIngredientText(ingredient, 1, false) ?? "";
+    const { quantity, unit, name, note } = useParsedIngredientText(ingredient, 1, false);
+    return [quantity, unit, name, note].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim();
   }
 
   return {
     useParsedIngredientText,
     parseIngredientText,
+    formatAlternatives,
     ingredientToParserString,
   };
 }

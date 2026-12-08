@@ -601,6 +601,8 @@
     "add-section": "Add Section",
     "clear-section": "Clear Section",
     "add-substitutions": "Add Substitutions",
+    "add-ingredient-alternative": "Add alternative",
+    "ingredient-alternatives": "Ingredient alternatives",
     "clear-substitutions": "Clear Substitutions",
     "substitutions": "Substitutions",
     "commonly-substituted-with": "Commonly substituted with",

@@ -7,7 +7,7 @@ from fractions import Fraction
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
-from pydantic import UUID4, ConfigDict, Field, field_validator, model_validator
+from pydantic import UUID4, ConfigDict, Field, NonNegativeFloat, field_validator, model_validator
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
 
@@ -181,15 +181,6 @@ class IngredientFoodSubstitutionCreate(SubstitutionBase): ...
 
 
 class IngredientFoodSubstitution(IngredientFoodSubstitutionCreate):
-    substitute_food: IngredientFoodSummary | None = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class RecipeIngredientSubstitutionCreate(SubstitutionBase): ...
-
-
-class RecipeIngredientSubstitution(RecipeIngredientSubstitutionCreate):
     substitute_food: IngredientFoodSummary | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -424,7 +415,7 @@ class RecipeIngredientBase(MealieModel):
         else:
             return self.food.name
 
-    def _format_display(self) -> str:
+    def _format_display(self, *, include_note: bool = True) -> str:
         locale_context = get_locale_context()
         if locale_context:
             _, locale_cfg = locale_context
@@ -443,14 +434,45 @@ class RecipeIngredientBase(MealieModel):
         if self.food:
             components.append(self._format_food_for_display(plural_food_handling))
 
-        if self.note:
+        if include_note and self.note:
             components.append(self.note)
 
         return " ".join(components).strip()
 
+    def _format_with_alternatives(self, alternatives: list[RecipeIngredientBase]) -> str:
+        if not alternatives:
+            return self._format_display()
+
+        context = get_locale_context()
+        separator = context[0].t("recipe.or", default="or") if context else "or"
+        primary = self._format_display(include_note=False) or self.note or ""
+        options = f" {separator} ".join([primary, *(option.display for option in alternatives)])
+        if primary == self.note:
+            return options
+        return f"{options} {self.note}" if self.note else options
+
 
 class IngredientUnitPagination(PaginationBase):
     items: list[IngredientUnitOut]
+
+
+class RecipeIngredientSubstitutionCreate(SubstitutionBase):
+    # A quantity of zero means an unmeasured alternative. None means substitution advice.
+    alternative_quantity: NonNegativeFloat | None = Field(None, allow_inf_nan=False)
+    alternative_unit_id: UUID4 | None = None
+
+    @model_validator(mode="after")
+    def validate_alternative(self):
+        if self.alternative_quantity is not None and self.substitute_food_id is None:
+            raise ValueError("an ingredient alternative must have a food")
+        return self
+
+
+class RecipeIngredientSubstitution(RecipeIngredientSubstitutionCreate):
+    substitute_food: IngredientFoodSummary | None = None
+    alternative_unit: IngredientUnitOut | None = None
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class RecipeIngredient(RecipeIngredientBase):
@@ -466,6 +488,22 @@ class RecipeIngredient(RecipeIngredientBase):
     # Vue handles reactivity. ref may serve another purpose in the future.
     reference_id: UUID = Field(default_factory=uuid4)
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def render_alternatives(self):
+        alternatives = [
+            RecipeIngredientBase(
+                quantity=sub.alternative_quantity,
+                unit=sub.alternative_unit,
+                food=IngredientFoodCreate(name=sub.substitute_food.name, plural_name=sub.substitute_food.plural_name),
+                note=sub.note,
+            )
+            for sub in self.substitutions
+            if sub.alternative_quantity is not None and sub.substitute_food is not None
+        ]
+        if alternatives:
+            self.display = self._format_with_alternatives(alternatives)
+        return self
 
     @field_validator("substitutions", mode="before")
     @classmethod
