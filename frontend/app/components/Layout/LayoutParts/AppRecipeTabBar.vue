@@ -28,28 +28,34 @@
       class="mise-rtab"
       :class="{ 'mise-rtab--active': isTabActive(tab) }"
       :aria-selected="isTabActive(tab)"
-      @click="navigateToTab(tab)"
       @contextmenu.prevent="openContextMenu(tab, $event)"
     >
-      <img
-        v-if="tab.imageUrl"
-        :src="tab.imageUrl"
-        alt=""
-        class="mise-rtab__thumb"
+      <button
+        type="button"
+        class="mise-rtab__main"
+        @click="navigateToTab(tab)"
       >
-      <v-icon
-        v-else
-        size="14"
-        class="opacity-70"
-      >
-        {{ $globals.icons.silverwareForkKnife }}
-      </v-icon>
-      <span class="mise-rtab__title">{{ tab.name }}</span>
+        <img
+          v-if="tab.imageUrl"
+          :src="tab.imageUrl"
+          alt=""
+          class="mise-rtab__thumb"
+        >
+        <v-icon
+          v-else
+          size="14"
+          class="opacity-70"
+        >
+          {{ $globals.icons.silverwareForkKnife }}
+        </v-icon>
+        <span class="mise-rtab__title">{{ tab.name }}</span>
+      </button>
       <button
         type="button"
         class="mise-rtab__close"
         aria-label="Close tab"
-        @click.stop="handleCloseTab(tab)"
+        @mousedown.stop
+        @click.stop.prevent="handleCloseTab(tab)"
       >
         <v-icon size="13">
           {{ $globals.icons.close }}
@@ -206,10 +212,10 @@ const ctxTabIndex = computed(() => {
 
 // Automatically track visited recipes into the tab strip
 watch(
-  () => [route.params.groupSlug, route.params.slug, document?.title],
-  () => {
-    const slug = route.params.slug as string | undefined;
-    const gSlug = route.params.groupSlug as string | undefined;
+  () => [route.params.groupSlug, route.params.slug] as const,
+  ([gSlugRaw, slugRaw]) => {
+    const slug = slugRaw as string | undefined;
+    const gSlug = gSlugRaw as string | undefined;
     if (slug && gSlug && route.path.includes("/r/") && !route.path.includes("/r/create")) {
       const prettyName = slug
         .split("-")
@@ -285,22 +291,27 @@ function popOutTab(tab: OpenRecipeTab) {
 .mise-rtab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 2px;
+  padding: 0 4px 0 0;
   border-radius: 8px 8px 0 0;
   border: 1px solid transparent;
   border-bottom: none;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--mise-text-muted);
-  cursor: pointer;
-  max-width: 210px;
+  max-width: 220px;
   white-space: nowrap;
   flex-shrink: 0;
   background: transparent;
   transition:
     background 0.12s ease,
     color 0.12s ease;
+
+  &--pinned {
+    padding: 6px 10px;
+    gap: 6px;
+    cursor: pointer;
+  }
 
   &:hover {
     background: var(--mise-surface-hover);
@@ -314,6 +325,20 @@ function popOutTab(tab: OpenRecipeTab) {
     font-weight: 600;
     box-shadow: 0 -2px 0 var(--mise-primary) inset;
   }
+}
+
+.mise-rtab__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .mise-rtab__thumb {
