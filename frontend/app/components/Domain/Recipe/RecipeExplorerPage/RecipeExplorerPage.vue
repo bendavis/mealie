@@ -28,6 +28,8 @@
         :recipes="displayedRecipes"
         :group-slug="groupSlug"
         :want-to-try-ids="wantToTryIds"
+        :search="composerSearch"
+        :quick-filter="quickFilter"
         @toggle-want-to-try="toggleWantToTry"
       />
 
