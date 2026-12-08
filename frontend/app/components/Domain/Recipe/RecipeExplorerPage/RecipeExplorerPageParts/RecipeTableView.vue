@@ -1,5 +1,13 @@
 <template>
   <div class="mise-table-wrap">
+    <!-- Loading bar -->
+    <v-progress-linear
+      v-if="loading"
+      indeterminate
+      color="primary"
+      height="2"
+    />
+
     <!-- Desktop Sortable Table -->
     <div class="mise-desktop-table d-none d-md-block">
       <table class="mise-table">
@@ -71,6 +79,16 @@
           </tr>
         </thead>
         <tbody>
+          <tr
+            v-if="!loading && sortedRecipes.length === 0"
+          >
+            <td
+              colspan="7"
+              class="mise-td text-center py-8 mise-muted"
+            >
+              No recipes match this filter.
+            </td>
+          </tr>
           <tr
             v-for="recipe in sortedRecipes"
             :key="recipe.id"
@@ -194,13 +212,17 @@
               {{ recipe.recipeCategory[0].name }}
             </span>
             <span
+              v-if="getProtein(recipe)"
+              class="mise-mono mise-protein-val"
+            >{{ getProtein(recipe) }}g P</span>
+            <span
+              v-if="getCalories(recipe)"
+              class="mise-mono"
+            >{{ getCalories(recipe) }} kcal</span>
+            <span
               v-if="recipe.totalTime"
               class="mise-mono"
             >{{ recipe.totalTime }}</span>
-            <span
-              v-if="recipe.rating"
-              class="mise-mono"
-            >★ {{ recipe.rating }}</span>
           </div>
         </div>
         <v-btn
@@ -216,6 +238,51 @@
         </v-btn>
       </div>
     </div>
+
+    <!-- Server-Side Pagination Footer -->
+    <div class="mise-table-foot">
+      <div class="mise-mono mise-muted">
+        Showing {{ rangeStart }}–{{ rangeEnd }} of {{ total }}
+      </div>
+
+      <div class="d-flex align-center ga-3 flex-wrap">
+        <div class="d-flex align-center ga-1">
+          <span class="mise-mono mise-muted">Rows:</span>
+          <button
+            v-for="size in [25, 50, 100]"
+            :key="size"
+            type="button"
+            class="mise-pg-btn"
+            :class="{ 'mise-pg-btn--active': perPage === size }"
+            @click="setPerPage(size)"
+          >
+            {{ size }}
+          </button>
+        </div>
+
+        <div class="d-flex align-center ga-1">
+          <button
+            type="button"
+            class="mise-pg-btn"
+            :disabled="page <= 1 || loading"
+            @click="goToPage(page - 1)"
+          >
+            ← Prev
+          </button>
+          <span class="mise-mono px-2">
+            {{ page }} / {{ totalPages }}
+          </span>
+          <button
+            type="button"
+            class="mise-pg-btn"
+            :disabled="page >= totalPages || loading"
+            @click="goToPage(page + 1)"
+          >
+            Next →
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -225,25 +292,41 @@ import { useRecipeTabs } from "~/composables/use-recipe-tabs";
 import type { RecipeSummary } from "~/lib/api/types/recipe";
 
 interface Props {
-  recipes: RecipeSummary[];
+  recipes?: RecipeSummary[];
   groupSlug: string;
   wantToTryIds?: Set<string>;
+  search?: string;
+  quickFilter?: "want-to-try" | "under30" | "top-rated" | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  recipes: () => [],
   wantToTryIds: () => new Set<string>(),
+  search: "",
+  quickFilter: null,
 });
 
 defineEmits<{
   "toggle-want-to-try": [recipe: RecipeSummary];
 }>();
 
+const auth = useMealieAuth();
 const router = useRouter();
 const recipeTabs = useRecipeTabs();
 
 type SortKey = "name" | "category" | "protein" | "calories" | "time" | "rating";
 const sortKey = ref<SortKey>("name");
 const sortDir = ref<"asc" | "desc">("asc");
+
+const page = ref(1);
+const perPage = ref(50);
+const total = ref(0);
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage.value)));
+const loading = ref(false);
+const pageItems = ref<RecipeSummary[]>([]);
+
+const rangeStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * perPage.value + 1));
+const rangeEnd = computed(() => Math.min(total.value, page.value * perPage.value));
 
 function parseNum(val?: string | number | null): number {
   if (typeof val === "number") return val;
@@ -260,16 +343,6 @@ function getCalories(recipe: RecipeSummary): number {
   return Math.round(parseNum((recipe as any).nutrition?.calories));
 }
 
-function toggleSort(key: SortKey) {
-  if (sortKey.value === key) {
-    sortDir.value = sortDir.value === "asc" ? "desc" : "asc";
-  }
-  else {
-    sortKey.value = key;
-    sortDir.value = key === "rating" || key === "protein" ? "desc" : "asc";
-  }
-}
-
 function parseMinutes(val?: string | null): number {
   if (!val) return 9999;
   const h = /(\d+)\s*h/i.exec(val);
@@ -279,8 +352,75 @@ function parseMinutes(val?: string | null): number {
   return n ? Number(n[1]) : 9999;
 }
 
+async function fetchPage() {
+  loading.value = true;
+  const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
+  const serverOrderBy = sortKey.value === "name"
+    ? "name"
+    : sortKey.value === "rating"
+      ? "rating"
+      : undefined;
+
+  try {
+    const res = await $fetch<{ items: RecipeSummary[]; total: number; page: number; total_pages: number }>("/api/recipes", {
+      params: {
+        page: page.value,
+        perPage: perPage.value,
+        search: props.search?.trim() || undefined,
+        orderBy: serverOrderBy,
+        orderDirection: serverOrderBy ? sortDir.value : undefined,
+      },
+      headers,
+    });
+    pageItems.value = res.items || [];
+    total.value = res.total || pageItems.value.length;
+  }
+  catch {
+    pageItems.value = props.recipes;
+    total.value = props.recipes.length;
+  }
+  finally {
+    loading.value = false;
+  }
+}
+
+function goToPage(next: number) {
+  page.value = Math.max(1, Math.min(totalPages.value, next));
+  fetchPage();
+}
+
+function setPerPage(size: number) {
+  perPage.value = size;
+  page.value = 1;
+  fetchPage();
+}
+
+function toggleSort(key: SortKey) {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === "asc" ? "desc" : "asc";
+  }
+  else {
+    sortKey.value = key;
+    sortDir.value = key === "rating" || key === "protein" ? "desc" : "asc";
+  }
+  if (key === "name" || key === "rating") {
+    page.value = 1;
+    fetchPage();
+  }
+}
+
 const sortedRecipes = computed(() => {
-  const arr = [...props.recipes];
+  let arr = [...pageItems.value];
+  if (props.quickFilter === "want-to-try") {
+    arr = arr.filter(r => r.id && props.wantToTryIds.has(r.id));
+  }
+  else if (props.quickFilter === "under30") {
+    arr = arr.filter(r => parseMinutes(r.totalTime || r.performTime) <= 30);
+  }
+  else if (props.quickFilter === "top-rated") {
+    arr = arr.filter(r => (r.rating || 0) >= 4);
+  }
+
   const dir = sortDir.value === "asc" ? 1 : -1;
   arr.sort((a, b) => {
     if (sortKey.value === "name") {
@@ -310,19 +450,29 @@ function openRecipe(recipe: RecipeSummary) {
     slug: recipe.slug,
     name: recipe.name || recipe.slug,
     groupSlug: props.groupSlug,
-    route: path,
   });
   router.push(path);
 }
+
+let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+watch(() => props.search, () => {
+  if (searchDebounce) clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => {
+    page.value = 1;
+    fetchPage();
+  }, 180);
+});
+
+onMounted(fetchPage);
 </script>
 
 <style scoped>
 .mise-table-wrap {
   width: 100%;
   overflow: hidden;
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
+  border: 1px solid var(--mise-border);
   border-radius: 10px;
-  background: var(--mise-surface, #ffffff);
+  background: var(--mise-surface);
 }
 
 .mise-table {
@@ -334,14 +484,14 @@ function openRecipe(recipe: RecipeSummary) {
 .mise-th {
   padding: 10px 14px;
   text-align: left;
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--mise-text-muted, #64748b);
-  border-bottom: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
-  background: var(--mise-surface-2, #f8fafc);
+  color: var(--mise-text-muted);
+  border-bottom: 1px solid var(--mise-border);
+  background: var(--mise-surface-2);
 }
 
 .mise-th--sortable {
@@ -364,12 +514,12 @@ function openRecipe(recipe: RecipeSummary) {
 }
 
 .mise-tr:hover {
-  background: var(--mise-surface-2, #f8fafc);
+  background: var(--mise-surface-hover);
 }
 
 .mise-td {
   padding: 10px 14px;
-  border-bottom: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
+  border-bottom: 1px solid var(--mise-border);
   vertical-align: middle;
 }
 
@@ -388,12 +538,12 @@ function openRecipe(recipe: RecipeSummary) {
 .mise-recipe-name {
   font-weight: 600;
   font-size: 14px;
-  color: var(--mise-text, #0f172a);
+  color: var(--mise-text);
 }
 
 .mise-recipe-sub {
   font-size: 12px;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
   max-width: 340px;
 }
 
@@ -403,18 +553,18 @@ function openRecipe(recipe: RecipeSummary) {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
-  background: var(--mise-surface-2, #f1f5f9);
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
-  color: var(--mise-text-muted, #475569);
+  background: var(--mise-surface-2);
+  border: 1px solid var(--mise-border);
+  color: var(--mise-text-muted);
 }
 
 .mise-mono {
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 12px;
 }
 
 .mise-muted {
-  color: var(--mise-text-muted, #94a3b8);
+  color: var(--mise-text-faint);
 }
 
 .mise-mobile-list {
@@ -427,7 +577,7 @@ function openRecipe(recipe: RecipeSummary) {
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
+  border-bottom: 1px solid var(--mise-border);
   cursor: pointer;
 }
 
@@ -454,5 +604,39 @@ function openRecipe(recipe: RecipeSummary) {
   gap: 8px;
   margin-top: 3px;
   flex-wrap: wrap;
+}
+
+.mise-table-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-top: 1px solid var(--mise-border);
+  background: var(--mise-surface-2);
+}
+
+.mise-pg-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-family: var(--mise-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--mise-border-strong);
+  background: var(--mise-surface);
+  color: var(--mise-text);
+  cursor: pointer;
+}
+
+.mise-pg-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mise-pg-btn--active {
+  border-color: var(--mise-accent);
+  background: var(--mise-primary-soft);
+  color: var(--mise-accent);
 }
 </style>
