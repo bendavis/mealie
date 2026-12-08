@@ -124,6 +124,8 @@ const {
 } = useRecipeExplorerSearch(groupSlug);
 
 defineExpose({
+  state,
+  search,
   passedQueryWithSeed,
   filterItems,
 });

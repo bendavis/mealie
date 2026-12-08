@@ -143,6 +143,7 @@ const emit = defineEmits<{
   "update:activeFilter": [filter: MiseQuickFilter];
   "update:searchQuery": [q: string];
   "update:showFilters": [val: boolean];
+  "submit": [];
 }>();
 
 const composerText = ref(props.searchQuery);
@@ -251,6 +252,7 @@ function onEnter() {
   }
   else {
     syncFilters();
+    emit("submit");
   }
 }
 
