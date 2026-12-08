@@ -48,6 +48,7 @@ class SSEDataEventStatus(StrEnum):
     PROGRESS = "progress"
     DONE = "done"
     ERROR = "error"
+    DUPLICATE = "duplicate"
 
 
 class SSEDataEventBase(BaseModel): ...
@@ -59,3 +60,8 @@ class SSEDataEventMessage(SSEDataEventBase):
 
 class SSEDataEventDone(SSEDataEventBase):
     slug: str
+
+
+class SSEDataEventDuplicate(SSEDataEventBase):
+    slug: str
+    name: str

@@ -20,7 +20,8 @@ import type {
   RecipeTimelineEventOut,
   RecipeTimelineEventUpdate,
 } from "~/lib/api/types/recipe";
-import type { SSEDataEventDone, SSEDataEventMessage } from "~/lib/api/types/response";
+import { RecipeImportDuplicateError } from "~/composables/use-recipe-import-duplicate";
+import type { SSEDataEventDone, SSEDataEventDuplicate, SSEDataEventMessage } from "~/lib/api/types/response";
 import type { ApiRequestInstance, PaginationData, RequestResponse } from "~/lib/api/types/non-generated";
 import { SSEDataEventStatus } from "~/lib/api/types/non-generated";
 
@@ -192,6 +193,11 @@ export class RecipeAPI extends BaseCRUDAPI<RecipeCreate, RecipeOut, RecipeDraft,
         settle({ response: { status: 201, data: slug } as any, data: slug, error: null });
       });
 
+      sse.addEventListener(SSEDataEventStatus.Duplicate, (e: SSEvent) => {
+        const { slug, name } = JSON.parse(e.data) as SSEDataEventDuplicate;
+        settle({ response: null, data: null, error: new RecipeImportDuplicateError(slug, name) });
+      });
+
       sse.addEventListener(SSEDataEventStatus.Error, (e: SSEvent) => {
         let message: string | undefined;
         try {
@@ -222,8 +228,9 @@ export class RecipeAPI extends BaseCRUDAPI<RecipeCreate, RecipeOut, RecipeDraft,
     includeCategories: boolean,
     url: string | null = null,
     onProgress?: (message: string) => void,
+    checkDuplicates = false,
   ): Promise<RequestResponse<string>> {
-    return this.streamRecipeCreate(routes.recipesCreateFromHtmlOrJson, { data, includeTags, includeCategories, url }, onProgress);
+    return this.streamRecipeCreate(routes.recipesCreateFromHtmlOrJson, { data, includeTags, includeCategories, url, checkDuplicates }, onProgress);
   }
 
   async createOneByUrl(
@@ -231,8 +238,9 @@ export class RecipeAPI extends BaseCRUDAPI<RecipeCreate, RecipeOut, RecipeDraft,
     includeTags: boolean,
     includeCategories: boolean,
     onProgress?: (message: string) => void,
+    checkDuplicates = false,
   ): Promise<RequestResponse<string>> {
-    return this.streamRecipeCreate(routes.recipesCreateUrl, { url, includeTags, includeCategories }, onProgress);
+    return this.streamRecipeCreate(routes.recipesCreateUrl, { url, includeTags, includeCategories, checkDuplicates }, onProgress);
   }
 
   async createManyByUrl(payload: RecipeUrlBulkCreate) {
@@ -247,6 +255,7 @@ export class RecipeAPI extends BaseCRUDAPI<RecipeCreate, RecipeOut, RecipeDraft,
       documents?: File[];
       translateLanguage?: string | null;
       createNewOrganizers?: boolean;
+      checkDuplicates?: boolean;
     },
     onProgress?: (message: string) => void,
   ): Promise<RequestResponse<string>> {
@@ -266,6 +275,9 @@ export class RecipeAPI extends BaseCRUDAPI<RecipeCreate, RecipeOut, RecipeDraft,
     }
     if (payload.createNewOrganizers) {
       formData.append("createNewOrganizers", "true");
+    }
+    if (payload.checkDuplicates) {
+      formData.append("checkDuplicates", "true");
     }
 
     (payload.images || []).forEach((image, index) => {

@@ -53,7 +53,7 @@
             density="comfortable"
             hide-details
             autofocus
-            @keydown.enter.prevent="submitUrl"
+            @keydown.enter.prevent="submitUrl()"
           />
           <v-alert
             v-if="errorMsg"
@@ -71,7 +71,7 @@
               :loading="submitting"
               :disabled="!importUrl"
               :prepend-icon="$miseIcons.downloadOutline"
-              @click="submitUrl"
+              @click="submitUrl()"
             >
               Import Recipe
             </v-btn>
@@ -162,9 +162,20 @@
       </v-card-text>
     </v-card>
   </v-dialog>
+  <RecipeImportDuplicateDialog
+    :match="duplicate"
+    :group-slug="groupSlug"
+    @dismiss="dismiss"
+    @continue="importAnyway"
+    @open-existing="emit('update:modelValue', false)"
+  />
 </template>
 
 <script setup lang="ts">
+import RecipeImportDuplicateDialog from "~/components/Domain/Recipe/RecipeImportDuplicateDialog.vue";
+import { useUserApi } from "~/composables/api";
+import { useRecipeImportDuplicate } from "~/composables/use-recipe-import-duplicate";
+
 interface Props {
   modelValue: boolean;
   groupSlug: string;
@@ -178,6 +189,8 @@ const emit = defineEmits<{
 
 const auth = useMealieAuth();
 const router = useRouter();
+const api = useUserApi();
+const { duplicate, catchDuplicate, dismiss, importAnyway } = useRecipeImportDuplicate();
 
 const tab = ref<"url" | "manual" | "more">("url");
 const importUrl = ref("");
@@ -185,16 +198,14 @@ const manualName = ref("");
 const submitting = ref(false);
 const errorMsg = ref("");
 
-async function submitUrl() {
-  if (!importUrl.value || submitting.value) return;
+async function submitUrl(checkDuplicates = true, url = importUrl.value) {
+  if (!url || submitting.value) return;
   submitting.value = true;
   errorMsg.value = "";
   try {
-    const slug = await $fetch<string>("/api/recipes/create/url", {
-      method: "POST",
-      body: { url: importUrl.value, includeTags: true },
-      headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
-    });
+    const { data: slug, error } = await api.recipes.createOneByUrl(url, true, false, undefined, checkDuplicates);
+    if (catchDuplicate(error, () => submitUrl(false, url))) return;
+    if (!slug) throw error || new Error("Recipe creation failed");
     importUrl.value = "";
     emit("update:modelValue", false);
     if (slug) {

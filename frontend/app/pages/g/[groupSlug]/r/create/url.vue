@@ -147,6 +147,12 @@
         </div>
       </v-alert>
     </v-expand-transition>
+    <RecipeImportDuplicateDialog
+      :match="duplicate"
+      :group-slug="groupSlug"
+      @dismiss="dismiss"
+      @continue="importAnyway"
+    />
   </div>
 </template>
 
@@ -155,6 +161,8 @@ import type { AxiosResponse } from "axios";
 import { useUserApi } from "~/composables/api";
 import { useGroupSelf } from "~/composables/use-groups";
 import { useTagStore } from "~/composables/store/use-tag-store";
+import RecipeImportDuplicateDialog from "~/components/Domain/Recipe/RecipeImportDuplicateDialog.vue";
+import { useRecipeImportDuplicate } from "~/composables/use-recipe-import-duplicate";
 import { useNewRecipeOptions } from "~/composables/use-new-recipe-options";
 import { findHttpUrl } from "~/composables/use-utils";
 import { validators } from "~/composables/use-validators";
@@ -176,6 +184,8 @@ const { group } = useGroupSelf();
 
 const router = useRouter();
 const tags = useTagStore();
+
+const { duplicate, catchDuplicate, dismiss, importAnyway } = useRecipeImportDuplicate();
 
 const {
   importKeywordsAsTags,
@@ -266,7 +276,9 @@ onBeforeRouteLeave((to) => {
 });
 
 const createStatus = ref<string | null>(null);
-async function createByUrl(url: string | null, importKeywordsAsTags: boolean, importCategories: boolean) {
+async function createByUrl(
+  url: string | null, importKeywordsAsTags: boolean, importCategories: boolean, checkDuplicates = true,
+) {
   if (url === null) {
     return;
   }
@@ -276,13 +288,18 @@ async function createByUrl(url: string | null, importKeywordsAsTags: boolean, im
     return;
   }
   state.loading = true;
-  const { response } = await api.recipes.createOneByUrl(
+  const { response, error } = await api.recipes.createOneByUrl(
     url,
     importKeywordsAsTags,
     importCategories,
     (message: string) => createStatus.value = message,
+    checkDuplicates,
   );
   createStatus.value = null;
+  if (catchDuplicate(error, () => createByUrl(url, importKeywordsAsTags, importCategories, false))) {
+    state.loading = false;
+    return;
+  }
   handleResponse(response, importKeywordsAsTags);
 }
 </script>

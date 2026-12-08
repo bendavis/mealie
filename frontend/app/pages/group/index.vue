@@ -54,6 +54,12 @@
       </v-form>
     </div>
 
+    <GroupJevSettings
+      class="mt-10"
+      :configured="group.aiProviderSettings?.jevConfigured ?? false"
+      @saved="groupActions.refresh"
+    />
+
     <div class="mt-10">
       <v-card variant="outlined" style="border-color: lightgray;">
         <v-card-text>
@@ -67,6 +73,7 @@
 <script setup lang="ts">
 import GroupPreferencesEditor from "~/components/Domain/Group/GroupPreferencesEditor.vue";
 import GroupAIProviderSettingsEditor from "~/components/Domain/Group/GroupAIProviderSettingsEditor.vue";
+import GroupJevSettings from "~/components/Domain/Group/GroupJevSettings.vue";
 import GroupAIPromptEditor from "~/components/Domain/Group/GroupAIPromptEditor.vue";
 import { useGroupSelf } from "~/composables/use-groups";
 import { useAIProviders } from "~/composables/use-ai-providers";

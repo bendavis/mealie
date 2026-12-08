@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from collections import defaultdict
 from collections.abc import AsyncIterable, Awaitable, Callable
 from pathlib import PurePosixPath
@@ -24,7 +25,7 @@ from fastapi import (
 from fastapi.datastructures import UploadFile
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from PIL import UnidentifiedImageError
-from pydantic import UUID4
+from pydantic import UUID4, ValidationError
 from slugify import slugify
 
 from mealie.core import exceptions
@@ -54,11 +55,13 @@ from mealie.schema.response.pagination import RecipeSearchQuery
 from mealie.schema.response.responses import (
     ErrorResponse,
     SSEDataEventDone,
+    SSEDataEventDuplicate,
     SSEDataEventMessage,
     SSEDataEventStatus,
     SuccessResponse,
 )
 from mealie.services import urls
+from mealie.services.ai.jev_duplicates import PossibleDuplicate, reject_duplicate
 from mealie.services.event_bus_service.event_types import (
     EventOperation,
     EventRecipeBulkData,
@@ -223,6 +226,8 @@ class RecipeController(BaseRecipeController):
         async for event in self._create_recipe_from_html_or_json(req):
             if isinstance(event.data, SSEDataEventDone):
                 return event.data.slug
+            if isinstance(event.data, SSEDataEventDuplicate):
+                raise HTTPException(status_code=409, detail=event.data.model_dump())
             if isinstance(event.data, SSEDataEventMessage) and event.event == SSEDataEventStatus.ERROR:
                 raise HTTPException(status_code=400, detail=ErrorResponse.respond(message=event.data.message))
 
@@ -250,6 +255,8 @@ class RecipeController(BaseRecipeController):
         async for event in self._create_recipe_from_web(req):
             if isinstance(event.data, SSEDataEventDone):
                 return event.data.slug
+            if isinstance(event.data, SSEDataEventDuplicate):
+                raise HTTPException(status_code=409, detail=event.data.model_dump())
             if isinstance(event.data, SSEDataEventMessage) and event.event == SSEDataEventStatus.ERROR:
                 raise HTTPException(status_code=400, detail=ErrorResponse.respond(message=event.data.message))
 
@@ -339,6 +346,13 @@ class RecipeController(BaseRecipeController):
                         event=SSEDataEventStatus.DONE,
                     )
                 )
+            except PossibleDuplicate as exc:
+                await queue.put(
+                    ServerSentEvent(
+                        data=SSEDataEventDuplicate(slug=exc.recipe.slug, name=exc.recipe.name),
+                        event=SSEDataEventStatus.DUPLICATE,
+                    )
+                )
             except Exception as e:
                 self.logger.exception("Error in streaming recipe creation")
                 await queue.put(
@@ -353,6 +367,10 @@ class RecipeController(BaseRecipeController):
         asyncio.create_task(run())
         while (event := await queue.get()) is not None:
             yield event
+
+    async def _check_import_duplicate(self, recipe: RecipeDraft) -> None:
+        key = self.repos.group_ai_provider_settings.get_jev_key()
+        await reject_duplicate(recipe, self.group_recipes, key)
 
     def _create_recipe_from_web(self, req: ScrapeRecipe | ScrapeRecipeData) -> AsyncIterable[ServerSentEvent]:
         """Create a recipe from the web, returning progress via SSE"""
@@ -373,6 +391,7 @@ class RecipeController(BaseRecipeController):
                 on_progress=on_progress,
                 include_tags=req.include_tags,
                 include_categories=req.include_categories,
+                before_finalize=self._check_import_duplicate if req.check_duplicates else None,
             )
             return self._finish_recipe_from_web(req, recipe, extras)
 
@@ -397,6 +416,9 @@ class RecipeController(BaseRecipeController):
         self, req: ScrapeRecipeData, recipe: dict[str, Any]
     ) -> AsyncIterable[ServerSentEvent]:
         async def create(_: Callable[[str], Awaitable[None]]) -> str:
+            if req.check_duplicates:
+                with contextlib.suppress(ValidationError):
+                    await self._check_import_duplicate(RecipeDraft.model_validate(recipe))
             new_recipe = self.service.create_from_mealie_export(recipe, req.include_tags, req.include_categories)
             self._publish_recipe_created(new_recipe)
             return new_recipe.slug
@@ -448,6 +470,7 @@ class RecipeController(BaseRecipeController):
         url: Annotated[str | None, Form()] = None,
         translate_language: Annotated[str | None, Form(alias="translateLanguage")] = None,
         create_new_organizers: Annotated[bool, Form(alias="createNewOrganizers")] = False,
+        check_duplicates: Annotated[bool, Form(alias="checkDuplicates")] = False,
         images: list[UploadFile] = File(default_factory=list),
         documents: list[UploadFile] = File(default_factory=list),
     ) -> str:
@@ -462,10 +485,13 @@ class RecipeController(BaseRecipeController):
             url=url,
             translate_language=translate_language,
             create_new_organizers=create_new_organizers,
+            check_duplicates=check_duplicates,
         )
         async for event in self._create_recipe_with_ai(req, images, documents):
             if isinstance(event.data, SSEDataEventDone):
                 return event.data.slug
+            if isinstance(event.data, SSEDataEventDuplicate):
+                raise HTTPException(status_code=409, detail=event.data.model_dump())
             if isinstance(event.data, SSEDataEventMessage) and event.event == SSEDataEventStatus.ERROR:
                 raise HTTPException(status_code=400, detail=ErrorResponse.respond(message=event.data.message))
 
@@ -479,6 +505,7 @@ class RecipeController(BaseRecipeController):
         url: Annotated[str | None, Form()] = None,
         translate_language: Annotated[str | None, Form(alias="translateLanguage")] = None,
         create_new_organizers: Annotated[bool, Form(alias="createNewOrganizers")] = False,
+        check_duplicates: Annotated[bool, Form(alias="checkDuplicates")] = False,
         images: list[UploadFile] = File(default_factory=list),
         documents: list[UploadFile] = File(default_factory=list),
     ) -> AsyncIterable[ServerSentEvent]:
@@ -492,6 +519,7 @@ class RecipeController(BaseRecipeController):
             url=url,
             translate_language=translate_language,
             create_new_organizers=create_new_organizers,
+            check_duplicates=check_duplicates,
         )
         async for event in self._create_recipe_with_ai(req, images, documents):
             yield event
@@ -515,6 +543,7 @@ class RecipeController(BaseRecipeController):
                 translate_language=req.translate_language,
                 create_new_organizers=req.create_new_organizers,
                 on_progress=on_progress,
+                before_finalize=self._check_import_duplicate if req.check_duplicates else None,
             )
             self._publish_recipe_created(recipe)
             return recipe.slug
@@ -575,6 +604,8 @@ class RecipeController(BaseRecipeController):
         async for event in self._create_recipe_with_ai(req, images):
             if isinstance(event.data, SSEDataEventDone):
                 return event.data.slug
+            if isinstance(event.data, SSEDataEventDuplicate):
+                raise HTTPException(status_code=409, detail=event.data.model_dump())
             if isinstance(event.data, SSEDataEventMessage) and event.event == SSEDataEventStatus.ERROR:
                 raise HTTPException(status_code=400, detail=ErrorResponse.respond(message=event.data.message))
 

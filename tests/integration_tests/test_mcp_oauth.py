@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
@@ -19,7 +20,6 @@ from pytest import mark, raises
 from sqlalchemy import event
 from sqlalchemy.orm import ORMExecuteState
 
-from mealie.app import app
 from mealie.db.db_setup import session_context
 from mealie.db.models.server.mcp import McpGrant, McpToken
 from mealie.db.models.users.users import User
@@ -97,8 +97,8 @@ def _tool_result(response) -> dict:
     return json.loads(result["content"][0]["text"])
 
 
-def test_native_mcp_oauth_flow_and_switch():
-    with TestClient(app, base_url="http://localhost:8080") as client:
+def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
+    with nullcontext(mcp_client) as client:
         login = client.post("/api/auth/token", data={"username": "changeme@example.com", "password": "MyPassword"})
         assert login.status_code == 200
         mealie_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}

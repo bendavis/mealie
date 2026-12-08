@@ -8,6 +8,7 @@ from mealie.schema.group.ai_providers import (
     AIPromptOverrideOut,
     AIProviderCreate,
     AIProviderOut,
+    AIProviderSettingsOut,
 )
 
 from .repository_generic import GroupRepositoryGeneric
@@ -17,6 +18,17 @@ def _get_settings_id(repo: GroupRepositoryGeneric) -> UUID4:
     return repo.session.execute(
         sa.select(AIProviderSettings.id).where(AIProviderSettings.group_id == repo.group_id)
     ).scalar_one()
+
+
+class GroupRepositoryAIProviderSettings(GroupRepositoryGeneric[AIProviderSettingsOut, AIProviderSettings]):
+    def get_jev_key(self) -> str | None:
+        return self.session.scalar(sa.select(self.model.jev_key_encrypted).filter_by(**self._filter_builder()))
+
+    def set_jev_key(self, encrypted_key: str | None) -> None:
+        self.session.execute(
+            sa.update(self.model).filter_by(**self._filter_builder()).values(jev_key_encrypted=encrypted_key)
+        )
+        self.session.commit()
 
 
 class GroupRepositoryAIProvider(GroupRepositoryGeneric[AIProviderOut, AIProvider]):

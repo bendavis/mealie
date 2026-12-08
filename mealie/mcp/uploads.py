@@ -11,16 +11,19 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from PIL import Image, UnidentifiedImageError
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from mealie.core import exceptions
 from mealie.core.config import get_app_settings
 from mealie.db.db_setup import session_context
 from mealie.db.models.server.mcp import McpGrant
+from mealie.db.models.users.users import User
 from mealie.lang.providers import get_locale_provider
-from mealie.mcp.oauth import _active_user, mcp_enabled
+from mealie.mcp.oauth import _active_user, ask_ai_provider, mcp_enabled
 from mealie.pkgs import img
 from mealie.repos.all_repositories import get_repositories
+from mealie.schema.ai.mise_ai import AskAiProvider
 from mealie.schema.user import PrivateUser
 from mealie.services.recipe.recipe_service import RecipeService
 
@@ -40,14 +43,19 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_app_settings().SECRET, salt="mealie-mcp-recipe-image")
 
 
-def create_upload_token(recipe_id: UUID, user_id: UUID, household_id: str, grant_id: int) -> str:
+def create_upload_token(
+    recipe_id: UUID, user: PrivateUser, grant_id: int | None, provider: AskAiProvider | None = None
+) -> str:
     payload = {
         "r": str(recipe_id),
-        "u": str(user_id),
-        "h": household_id,
+        "u": str(user.id),
+        "h": str(user.household_id),
         "g": grant_id,
         "n": secrets.token_urlsafe(16),
     }
+    if provider is not None:
+        payload["a"] = provider.value
+        payload["v"] = user.tokens_valid_after.isoformat() if user.tokens_valid_after else None
     return str(_serializer().dumps(payload))
 
 
@@ -74,19 +82,33 @@ def _claim_nonce(nonce: str) -> bool:
         return True
 
 
+def _upload_user(session: Session, payload: dict[str, Any]) -> User | None:
+    provider = ask_ai_provider(session) if payload.get("a") else AskAiProvider.api
+    if provider != AskAiProvider.api:
+        if provider != payload["a"]:
+            return None
+        user = session.get(User, UUID(payload["u"]))
+        if not user or user.locked_at or str(user.household_id) != payload["h"]:
+            return None
+        valid_after = user.tokens_valid_after.isoformat() if user.tokens_valid_after else None
+        return user if valid_after == payload["v"] else None
+
+    grant_id = payload.get("g")
+    grant = session.get(McpGrant, grant_id) if grant_id is not None and mcp_enabled(session) else None
+    if (
+        not grant
+        or grant.revoked_at
+        or "recipes:write" not in json.loads(grant.scopes_json)
+        or str(grant.user_id) != payload["u"]
+        or str(grant.household_id) != payload["h"]
+    ):
+        return None
+    return _active_user(session, grant)
+
+
 def _store_image(payload: dict[str, Any], content: bytes, extension: str) -> dict:
     with session_context() as session:
-        grant = session.get(McpGrant, payload["g"])
-        if (
-            not mcp_enabled(session)
-            or not grant
-            or grant.revoked_at
-            or "recipes:write" not in json.loads(grant.scopes_json)
-            or str(grant.user_id) != payload["u"]
-            or str(grant.household_id) != payload["h"]
-        ):
-            raise HTTPException(status_code=403, detail="This upload URL is no longer valid")
-        user_model = _active_user(session, grant)
+        user_model = _upload_user(session, payload)
         if not user_model:
             raise HTTPException(status_code=403, detail="This upload URL is no longer valid")
 

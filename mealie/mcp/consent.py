@@ -20,6 +20,7 @@ from mealie.db.models.server.mcp import McpAuthorizationCode, McpAuthorizationRe
 from mealie.mcp.oauth import (
     CODE_LIFETIME,
     SCOPES,
+    ask_ai_provider,
     digest,
     issuer_url,
     mcp_enabled,
@@ -29,7 +30,9 @@ from mealie.mcp.oauth import (
     utcnow,
     validate_enablement_url,
 )
+from mealie.schema.ai.mise_ai import McpSettingRequest, McpSettingResponse
 from mealie.schema.user import PrivateUser
+from mealie.services.ai.ask_ai_acp import ask_ai_acp, configuration_error
 
 router = APIRouter()
 logger = logging.getLogger("mealie.mcp")
@@ -234,41 +237,58 @@ async def consent_decision(request: Request, session: Session = Depends(generate
     return response
 
 
-class McpSettingRequest(BaseModel):
-    enabled: bool
-
-
 class McpConnectionUpdate(BaseModel):
     scopes: list[str]
 
 
-@router.get("/api/admin/mcp")
-def admin_mcp_settings(_: PrivateUser = Depends(get_admin_user), session: Session = Depends(generate_session)):
+def _admin_mcp_settings(session: Session) -> McpSettingResponse:
     try:
         url = validate_enablement_url()
         error = None
     except ValueError as exc:
         url = None
         error = str(exc)
-    return {"enabled": mcp_enabled(session), "url": url, "configuration_error": error}
+    provider = ask_ai_provider(session)
+    return McpSettingResponse(
+        enabled=mcp_enabled(session),
+        url=url,
+        configuration_error=error,
+        ask_ai_provider=provider,
+        acp_status=ask_ai_acp.agent_status(provider),
+        acp_configuration_error=configuration_error(provider),
+    )
 
 
-@router.put("/api/admin/mcp")
+@router.get("/api/admin/mcp", response_model=McpSettingResponse)
+def admin_mcp_settings(
+    _: PrivateUser = Depends(get_admin_user), session: Session = Depends(generate_session)
+) -> McpSettingResponse:
+    return _admin_mcp_settings(session)
+
+
+@router.put("/api/admin/mcp", response_model=McpSettingResponse)
 def update_admin_mcp_settings(
     data: McpSettingRequest, user: PrivateUser = Depends(get_admin_user), session: Session = Depends(generate_session)
-):
+) -> McpSettingResponse:
     if data.enabled:
         try:
             validate_enablement_url()
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    set_mcp_enabled(session, data.enabled)
-    logger.info("MCP feature %s by administrator %s", "enabled" if data.enabled else "disabled", user.id)
-    try:
-        url = validate_enablement_url()
-    except ValueError:
-        url = None
-    return {"enabled": mcp_enabled(session), "url": url}
+    if data.ask_ai_provider is not None and (error := configuration_error(data.ask_ai_provider)):
+        raise HTTPException(400, error)
+    set_mcp_enabled(session, data.enabled, data.ask_ai_provider)
+    if data.enabled is not None:
+        logger.info("MCP feature %s by administrator %s", "enabled" if data.enabled else "disabled", user.id)
+    return _admin_mcp_settings(session)
+
+
+@router.post("/api/admin/mcp/ask-ai/restart", response_model=McpSettingResponse)
+async def restart_ask_ai_agent(
+    _: PrivateUser = Depends(get_admin_user), session: Session = Depends(generate_session)
+) -> McpSettingResponse:
+    await ask_ai_acp.restart()
+    return _admin_mcp_settings(session)
 
 
 @router.get("/api/users/mcp/connections")

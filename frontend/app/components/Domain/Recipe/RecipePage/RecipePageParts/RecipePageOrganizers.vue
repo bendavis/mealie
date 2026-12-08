@@ -1,5 +1,15 @@
 <template>
   <div>
+    <v-btn
+      v-if="isEditForm && isOwnGroup && group?.aiProviderSettings?.jevConfigured"
+      class="mb-4"
+      color="primary"
+      variant="tonal"
+      :loading="suggesting"
+      @click="assignOrganizers"
+    >
+      {{ $t("jev.assign-organizers") }}
+    </v-btn>
     <!-- Recipe Categories -->
     <v-card
       v-if="recipe.recipeCategory.length > 0 || isEditForm"
@@ -87,6 +97,8 @@
 </template>
 
 <script setup lang="ts">
+import { alert } from "~/composables/use-toast";
+import { useJevApi } from "~/lib/api/user/jev";
 import { usePageState } from "~/composables/recipe-page/shared-state";
 import { useStaticRoutes } from "~/composables/api";
 import type { RecipeOut } from "~/lib/api/types/recipe";
@@ -98,6 +110,43 @@ import RecipeAssets from "@/components/Domain/Recipe/RecipeAssets.vue";
 const recipe = defineModel<RecipeOut>({ required: true });
 const { isEditForm, imageKey } = usePageState(recipe.value.slug);
 const { recipeImage } = useStaticRoutes();
+const { isOwnGroup } = useLoggedInState();
+const { group } = useGroupSelf();
+const api = useJevApi();
+const i18n = useI18n();
+const suggesting = ref(false);
+
+async function assignOrganizers() {
+  if (suggesting.value) return;
+  const { id, slug, name, recipeIngredient } = recipe.value;
+  const ingredients = recipeIngredient.map((item) => {
+    const name = [item.food?.name, item.note].filter(Boolean).join(", ");
+    return name
+      ? [item.quantity, item.unit?.name, name].filter(Boolean).join(" ")
+      : item.originalText || item.display;
+  }).filter((item): item is string => !!item);
+  suggesting.value = true;
+  try {
+    const suggested = await api.suggestOrganizers(slug, { name, ingredients });
+    if (!isEditForm.value || recipe.value.id !== id) return;
+
+    const categories = suggested.categories.filter(
+      item => !recipe.value.recipeCategory.some(existing => existing.id === item.id || existing.slug === item.slug),
+    );
+    const tags = suggested.tags.filter(
+      item => !recipe.value.tags.some(existing => existing.id === item.id || existing.slug === item.slug),
+    );
+    recipe.value.recipeCategory.push(...categories);
+    recipe.value.tags.push(...tags);
+    alert.info(i18n.t(categories.length || tags.length ? "jev.organizers-added" : "jev.no-organizers-added"));
+  }
+  catch {
+    alert.error(i18n.t("jev.organizers-error"));
+  }
+  finally {
+    suggesting.value = false;
+  }
+}
 
 const heroImageUrl = computed(() => recipe.value.image ? recipeImage(recipe.value.id, recipe.value.image, imageKey.value) : undefined);
 

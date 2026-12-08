@@ -1,5 +1,5 @@
 <template>
-  <v-form ref="domUrlForm" @submit.prevent="createRecipe">
+  <v-form ref="domUrlForm" @submit.prevent="createRecipe()">
     <div>
       <v-card-title class="headline">
         {{ $t('recipe.import-with-ai') }}
@@ -166,6 +166,12 @@
         </v-alert>
       </v-expand-transition>
     </div>
+    <RecipeImportDuplicateDialog
+      :match="duplicate"
+      :group-slug="groupSlug"
+      @dismiss="dismiss"
+      @continue="importAnyway"
+    />
   </v-form>
 </template>
 
@@ -173,6 +179,8 @@
 import { useUserApi } from "~/composables/api";
 import { useGroupSelf } from "~/composables/use-groups";
 import { useTagStore } from "~/composables/store/use-tag-store";
+import RecipeImportDuplicateDialog from "~/components/Domain/Recipe/RecipeImportDuplicateDialog.vue";
+import { useRecipeImportDuplicate } from "~/composables/use-recipe-import-duplicate";
 import { useNewRecipeOptions } from "~/composables/use-new-recipe-options";
 import { validators } from "~/composables/use-validators";
 import type { VForm } from "~/types/auto-forms";
@@ -208,6 +216,8 @@ const newRecipeData = ref<string | object | null>(null);
 const uploadedImages = ref<(Blob | File)[]>([]);
 const documentFiles = ref<File[]>([]);
 const createStatus = ref<string | null>(null);
+
+const { duplicate, catchDuplicate, dismiss, importAnyway } = useRecipeImportDuplicate();
 
 const {
   stayInEditMode,
@@ -256,7 +266,7 @@ function handleIsEditJson() {
 }
 handleIsEditJson();
 
-async function createRecipe() {
+async function createRecipe(checkDuplicates = true) {
   if (!hasSource.value) {
     return;
   }
@@ -278,12 +288,17 @@ async function createRecipe() {
       documents: documentFiles.value,
       translateLanguage: translateRecipe.value ? i18n.locale.value : null,
       createNewOrganizers: createNewOrganizers.value,
+      checkDuplicates,
     },
     (message: string) => createStatus.value = message,
   );
 
   createStatus.value = null;
 
+  if (catchDuplicate(error, () => createRecipe(false))) {
+    state.loading = false;
+    return;
+  }
   if (error || !data) {
     state.error = true;
     state.errorMessage = error?.message || "";

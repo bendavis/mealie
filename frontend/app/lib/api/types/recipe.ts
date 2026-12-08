@@ -584,21 +584,25 @@ export interface RecipeUrlCreate {
   tags?: TagDraft[] | null;
 }
 export interface ScrapeRecipe {
+  checkDuplicates?: boolean;
   includeTags?: boolean;
   includeCategories?: boolean;
   url: string;
 }
 export interface ScrapeRecipeAI {
+  checkDuplicates?: boolean;
   content?: string | null;
   url?: string | null;
   translateLanguage?: string | null;
   createNewOrganizers?: boolean;
 }
 export interface ScrapeRecipeBase {
+  checkDuplicates?: boolean;
   includeTags?: boolean;
   includeCategories?: boolean;
 }
 export interface ScrapeRecipeData {
+  checkDuplicates?: boolean;
   includeTags?: boolean;
   includeCategories?: boolean;
   data: string;
