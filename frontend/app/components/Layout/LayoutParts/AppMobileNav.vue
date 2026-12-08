@@ -144,7 +144,7 @@
 
 <script setup lang="ts">
 import { useLoggedInState } from "~/composables/use-logged-in-state";
-import { useDarkMode } from "~/composables/use-dark-mode";
+import { useToggleDarkMode } from "~/composables/use-utils";
 
 const props = defineProps<{
   groupSlug: string;
@@ -153,7 +153,7 @@ const props = defineProps<{
 const route = useRoute();
 const { $globals } = useNuxtApp();
 const { loggedIn, isOwnGroup } = useLoggedInState();
-const { toggleDark } = useDarkMode();
+const toggleDark = useToggleDarkMode();
 const auth = useMealieAuth();
 
 const moreSheet = ref(false);

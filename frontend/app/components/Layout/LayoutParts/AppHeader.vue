@@ -109,7 +109,7 @@
 
 <script setup lang="ts">
 import { useLoggedInState } from "~/composables/use-logged-in-state";
-import { useDarkMode } from "~/composables/use-dark-mode";
+import { useToggleDarkMode } from "~/composables/use-utils";
 import type RecipeDialogSearch from "~/components/Domain/Recipe/RecipeDialogSearch.vue";
 
 defineProps({
@@ -121,7 +121,7 @@ defineProps({
 
 const auth = useMealieAuth();
 const { loggedIn } = useLoggedInState();
-const { toggleDark } = useDarkMode();
+const toggleDark = useToggleDarkMode();
 const route = useRoute();
 const groupSlug = computed(() => route.params.groupSlug as string || auth.user.value?.groupSlug || "");
 
