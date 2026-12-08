@@ -10,6 +10,7 @@
   --mise-text: #0F172A;
   --mise-text-muted: #475569;
   --mise-text-faint: #94A3B8;
+  --mise-accent: #E85D04;
   --mise-primary: rgb(var(--v-theme-primary));
   --mise-primary-soft: rgba(var(--v-theme-primary), 0.1);
   --mise-green: #059669;
@@ -18,12 +19,13 @@
   --mise-amber-soft: rgba(217, 119, 6, 0.11);
   --mise-violet: #7C3AED;
   --mise-violet-soft: rgba(124, 58, 237, 0.1);
-  --mise-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --mise-shadow-md: 0 10px 28px rgba(15, 23, 42, 0.09);
+  --mise-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --mise-shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
   --mise-radius: 10px;
   --mise-radius-sm: 7px;
   --mise-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mise-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mise-font-mono: var(--mise-mono);
 }
 
 .v-theme--dark {
@@ -36,6 +38,7 @@
   --mise-text: #F8FAFC;
   --mise-text-muted: #94A3B8;
   --mise-text-faint: #64748B;
+  --mise-accent: #FF7A2F;
   --mise-primary: rgb(var(--v-theme-primary));
   --mise-primary-soft: rgba(var(--v-theme-primary), 0.14);
   --mise-green: #34D399;
@@ -53,9 +56,11 @@ body,
 .v-application {
   font-family: var(--mise-sans) !important;
   -webkit-font-smoothing: antialiased;
+  font-size: 14px;
 }
 
-.v-application {
+.v-application,
+.v-main {
   background-color: var(--mise-bg) !important;
   color: var(--mise-text) !important;
 }
@@ -63,6 +68,19 @@ body,
 .mise-mono {
   font-family: var(--mise-mono) !important;
   font-variant-numeric: tabular-nums;
+}
+
+// Swiss Utility typography & button polish (kill Material 2 ALL-CAPS heavy chrome)
+.v-btn {
+  text-transform: none !important;
+  letter-spacing: -0.01em !important;
+  font-weight: 500 !important;
+  border-radius: var(--mise-radius-sm) !important;
+  box-shadow: none !important;
+}
+
+.v-btn--variant-outlined {
+  border-color: var(--mise-border-strong) !important;
 }
 
 // Crisp Swiss 1px surfaces instead of dated Material 2 heavy elevation
@@ -73,11 +91,52 @@ body,
   border-radius: var(--mise-radius) !important;
 }
 
-.v-navigation-drawer {
-  background-color: var(--mise-surface) !important;
-  border-right: 1px solid var(--mise-border) !important;
+.v-card--flat {
+  box-shadow: none !important;
 }
 
+// Crisp 224px Mise sidebar rail
+.v-navigation-drawer.mise-sidebar {
+  background-color: var(--mise-surface) !important;
+  border-right: 1px solid var(--mise-border) !important;
+  box-shadow: none !important;
+}
+
+.v-navigation-drawer.mise-sidebar .v-list-item--nav {
+  min-height: 34px !important;
+  padding-inline: 10px !important;
+  border-radius: var(--mise-radius-sm) !important;
+  margin-bottom: 2px !important;
+  font-size: 13.5px !important;
+  color: var(--mise-text-muted) !important;
+}
+
+.v-navigation-drawer.mise-sidebar .v-list-item--nav:hover {
+  background-color: var(--mise-surface-hover) !important;
+  color: var(--mise-text) !important;
+}
+
+.v-navigation-drawer.mise-sidebar .v-list-item--active {
+  background-color: var(--mise-primary-soft) !important;
+  color: var(--mise-primary) !important;
+  font-weight: 600 !important;
+}
+
+.v-navigation-drawer.mise-sidebar .v-list-item--active > .v-list-item__overlay {
+  opacity: 0 !important;
+}
+
+.mise-nav-section-label {
+  font-family: var(--mise-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--mise-text-faint);
+  padding: 12px 14px 4px;
+}
+
+// Topbar
 .v-app-bar.mise-topbar {
   background-color: var(--mise-surface) !important;
   color: var(--mise-text) !important;
@@ -85,19 +144,65 @@ body,
   box-shadow: none !important;
 }
 
+// Menus & Overlays
 .v-overlay__content > .v-list,
 .v-menu > .v-overlay__content > .v-card {
+  background-color: var(--mise-surface) !important;
   border: 1px solid var(--mise-border-strong) !important;
   box-shadow: var(--mise-shadow-md) !important;
   border-radius: var(--mise-radius) !important;
 }
 
-.v-list-item--nav {
+// Inputs & Fields
+.v-field--variant-outlined .v-field__outline__start,
+.v-field--variant-outlined .v-field__outline__notch::before,
+.v-field--variant-outlined .v-field__outline__notch::after,
+.v-field--variant-outlined .v-field__outline__end {
+  border-color: var(--mise-border-strong) !important;
+}
+
+.v-field {
   border-radius: var(--mise-radius-sm) !important;
+  background-color: var(--mise-surface) !important;
 }
 
 .v-chip {
   border-radius: var(--mise-radius-sm) !important;
+  font-weight: 500 !important;
+}
+
+.v-divider {
+  border-color: var(--mise-border) !important;
+  opacity: 1 !important;
+}
+
+// Crisp Mise Page Header helper
+.mise-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.mise-page-eyebrow {
+  font-family: var(--mise-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--mise-text-faint);
+  margin-bottom: 2px;
+}
+
+.mise-page-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--mise-text);
+  margin: 0;
 }
 
 @media (max-width: 780px) {

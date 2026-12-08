@@ -1,21 +1,18 @@
 <template>
   <div>
-    <BasePageTitle
+    <div
       v-if="groupName"
-      class="mt-n4 pt-8"
+      class="mise-page-head px-3 pt-4"
     >
-      <template #header>
-        <v-img
-          width="100%"
-          max-height="200"
-          max-width="150"
-          src="/svgs/manage-members.svg"
-        />
-      </template>
-      <template #title>
-        {{ $t("recipe.group-global-timeline", { groupName }) }}
-      </template>
-    </BasePageTitle>
+      <div>
+        <div class="mise-page-eyebrow">
+          KITCHEN · COOKING LOG
+        </div>
+        <h1 class="mise-page-title">
+          {{ $t("recipe.group-global-timeline", { groupName }) }}
+        </h1>
+      </div>
+    </div>
     <v-sheet
       :class="$vuetify.display.smAndDown ? 'pa-2' : 'px-3 py-0'"
       style="background-color: transparent;"
