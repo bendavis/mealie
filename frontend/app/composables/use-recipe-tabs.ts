@@ -69,9 +69,12 @@ export function useRecipeTabs() {
   }
 
   function closeTab(slug: string, groupSlug: string): OpenRecipeTab | null {
-    const idx = openTabs.value.findIndex(
+    let idx = openTabs.value.findIndex(
       t => t.slug === slug && t.groupSlug === groupSlug,
     );
+    if (idx === -1) {
+      idx = openTabs.value.findIndex(t => t.slug === slug);
+    }
     if (idx === -1) {
       return null;
     }
