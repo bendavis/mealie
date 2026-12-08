@@ -12,6 +12,11 @@
       v-model="smartFillDialog"
       @added="actions.refresh()"
     />
+    <MealPlanAddDialog
+      v-model="addToPlanDialog"
+      :date="selection.anchor"
+      :actions="actions"
+    />
 
     <MealPlanPantryDialog
       v-if="group?.aiProviderSettings?.jevConfigured"
@@ -73,6 +78,15 @@
           {{ $t("meal-plan.month-view") }}
         </v-btn>
       </v-btn-toggle>
+      <v-btn
+        size="small"
+        variant="flat"
+        color="primary"
+        :prepend-icon="$miseIcons.calendarPlus"
+        @click="addToPlanDialog = true"
+      >
+        Add to Plan
+      </v-btn>
       <v-btn
         size="small"
         variant="tonal"
@@ -170,6 +184,7 @@ import { useHouseholdSelf } from "~/composables/use-households";
 import type { PlannerSelection, PlannerView } from "~/composables/use-mealplan-range-calendar";
 import { getLoadRange, isInRange, selectionFor, stepSelection, viewAt } from "~/composables/use-mealplan-range-calendar";
 import type { MealPlanCalendarView } from "~/composables/use-users/preferences";
+import MealPlanAddDialog from "~/components/Domain/Mealplan/MealPlanAddDialog.vue";
 import MealPlanPantryDialog from "~/components/Domain/Mealplan/MealPlanPantryDialog.vue";
 import MealPlanSmartFillDialog from "~/components/Domain/Mealplan/MealPlanSmartFillDialog.vue";
 import MealPlanUnassignedQueue from "~/components/Domain/Mealplan/MealPlanUnassignedQueue.vue";
@@ -186,6 +201,7 @@ const display = useDisplay();
 const { household, actions: householdActions } = useHouseholdSelf();
 const { shoppingLists, open: shoppingListDialog, addAllToList, addShoppingList } = useAddToShoppingListDialog();
 const calendarDialog = ref(false);
+const addToPlanDialog = ref(false);
 const smartFillDialog = ref(false);
 const pantryDialog = ref(false);
 const { group } = useGroupSelf();
