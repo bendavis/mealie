@@ -55,19 +55,16 @@
     >
       <v-card-text>{{ $t('shopping-list.are-you-sure-you-want-to-delete-this-item') }}</v-card-text>
     </BaseDialog>
-    <BasePageTitle divider>
-      <template #header>
-        <v-img
-          width="100%"
-          max-height="100"
-          max-width="100"
-          src="/svgs/shopping-cart.svg"
-        />
-      </template>
-      <template #title>
-        {{ $t('shopping-list.shopping-lists') }}
-      </template>
-    </BasePageTitle>
+    <div class="mise-page-head mt-2">
+      <div>
+        <div class="mise-page-eyebrow">
+          KITCHEN · SUPPLY
+        </div>
+        <h1 class="mise-page-title">
+          {{ $t('shopping-list.shopping-lists') }}
+        </h1>
+      </div>
+    </div>
 
     <v-container class="d-flex align-center justify-space-between flex-wrap ga-2 px-0 pt-0 pb-4">
       <v-btn-toggle

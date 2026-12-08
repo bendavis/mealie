@@ -1,5 +1,10 @@
 <template>
-  <v-navigation-drawer v-model="modelValue" class="d-flex flex-column d-print-none position-fixed" touchless>
+  <v-navigation-drawer
+    v-model="modelValue"
+    width="224"
+    class="mise-sidebar d-flex flex-column d-print-none position-fixed"
+    touchless
+  >
     <AnnouncementDialog v-model="showAnnouncementsDialog" />
     <LanguageDialog v-model="state.languageDialog" />
     <!-- User Profile -->
@@ -37,7 +42,10 @@
 
     <!-- Primary Links -->
     <template v-if="topLink">
-      <v-list v-model:selected="state.secondarySelected" nav density="comfortable" color="primary">
+      <div class="mise-nav-section-label">
+        Kitchen
+      </div>
+      <v-list v-model:selected="state.secondarySelected" nav density="compact" color="primary" class="px-2 pt-0">
         <template v-for="nav in topLink">
           <div v-if="!nav.restricted || isOwnGroup" :key="nav.key || nav.title">
             <!-- Multi Items -->
@@ -82,8 +90,10 @@
 
     <!-- Secondary Links -->
     <template v-if="secondaryLinks.length > 0">
-      <v-divider class="mt-2" />
-      <v-list v-model:selected="state.secondarySelected" nav density="compact" exact>
+      <div class="mise-nav-section-label mt-1">
+        Organize
+      </div>
+      <v-list v-model:selected="state.secondarySelected" nav density="compact" exact class="px-2 pt-0">
         <template v-for="nav in secondaryLinks">
           <div v-if="!nav.restricted || isOwnGroup" :key="nav.key || nav.title">
             <!-- Multi Items -->

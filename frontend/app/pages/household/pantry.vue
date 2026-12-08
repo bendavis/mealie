@@ -1,19 +1,15 @@
 <template>
   <v-container class="narrow-container">
-    <BasePageTitle divider>
-      <template #header>
-        <v-icon
-          size="80"
-          color="primary"
-        >
-          {{ $globals.icons.pantry }}
-        </v-icon>
-      </template>
-      <template #title>
-        {{ $t("household.pantry") }}
-      </template>
-      {{ $t("household.pantry-description") }}
-    </BasePageTitle>
+    <div class="mise-page-head mt-2">
+      <div>
+        <div class="mise-page-eyebrow">
+          KITCHEN · INVENTORY
+        </div>
+        <h1 class="mise-page-title">
+          {{ $t("household.pantry") }}
+        </h1>
+      </div>
+    </div>
 
     <!-- 3-State Filter Pills -->
     <div class="mise-pantry-bar mb-4">

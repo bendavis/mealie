@@ -7,38 +7,35 @@
     >
       <v-card
         v-bind="hoverProps"
-        :class="{ 'on-hover': isHovering }"
+        class="mise-recipe-card"
+        :class="{ 'mise-recipe-card--hover': isHovering }"
         :style="{ cursor }"
-        :elevation="isHovering ? 12 : 2"
+        flat
         :to="recipeRoute"
-        :min-height="imageHeight + 75"
         @click.self="$emit('click')"
       >
-        <RecipeCardImage
-          small
-          :icon-size="imageHeight"
-          :height="imageHeight"
-          :slug="slug"
-          :recipe-id="recipeId"
-          :image-version="image"
-        >
-          <v-expand-transition v-if="description">
-            <div
-              v-if="isHovering"
-              class="d-flex transition-fast-in-fast-out bg-secondary v-card--reveal"
-              style="height: 100%"
-            >
-              <v-card-text class="v-card--text-show white--text">
-                <div class="descriptionWrapper">
-                  <SafeMarkdown :source="description" />
-                </div>
-              </v-card-text>
-            </div>
-          </v-expand-transition>
-        </RecipeCardImage>
-        <v-card-title class="px-4" style="font-size: 1.25rem;">
-          {{ name }}
-        </v-card-title>
+        <div class="mise-recipe-card__media">
+          <RecipeCardImage
+            small
+            :icon-size="imageHeight"
+            :height="168"
+            :min-height="168"
+            :slug="slug"
+            :recipe-id="recipeId"
+            :image-version="image"
+          />
+        </div>
+        <div class="mise-recipe-card__body">
+          <div class="mise-recipe-card__title">
+            {{ name }}
+          </div>
+          <div
+            v-if="description"
+            class="mise-recipe-card__desc"
+          >
+            {{ description }}
+          </div>
+        </div>
 
         <div class="recipe-card-footer">
           <RecipeChips
@@ -173,6 +170,55 @@ const cursor = computed(() => showRecipeContent.value ? "pointer" : "auto");
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.mise-recipe-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  transition:
+    border-color 140ms ease,
+    transform 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.mise-recipe-card--hover {
+  border-color: var(--mise-border-strong) !important;
+  transform: translateY(-1px);
+  box-shadow: var(--mise-shadow-md) !important;
+}
+
+.mise-recipe-card__media {
+  overflow: hidden;
+  border-bottom: 1px solid var(--mise-border);
+}
+
+.mise-recipe-card__body {
+  padding: 12px 14px 6px;
+}
+
+.mise-recipe-card__title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--mise-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mise-recipe-card__desc {
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--mise-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .recipe-card-footer {
   display: flex;
   flex-direction: column;
