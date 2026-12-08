@@ -81,6 +81,40 @@
         </div>
       </div>
     </div>
+
+    <!-- Dust Off Tonight? Overdue High-Rated Recipes -->
+    <div
+      v-if="stats.overdueRecipes.length"
+      class="mise-stats-panel mt-3"
+    >
+      <div class="mise-stat-label mb-2">
+        DUST OFF TONIGHT? (HAVEN'T MADE RECENTLY)
+      </div>
+      <div class="d-flex flex-wrap ga-2">
+        <div
+          v-for="ov in stats.overdueRecipes.slice(0, 4)"
+          :key="ov.slug"
+          class="mise-overdue-chip"
+        >
+          <NuxtLink
+            :to="`/g/${groupSlug}/r/${ov.slug}`"
+            class="mise-hof-link"
+          >
+            {{ ov.name }}
+          </NuxtLink>
+          <span class="mise-hof-count">{{ ov.daysSinceLastMade }}d ago</span>
+          <v-btn
+            size="x-small"
+            variant="tonal"
+            color="primary"
+            :disabled="plannedIds.has(ov.recipeId)"
+            @click="planTonight(ov.recipeId)"
+          >
+            {{ plannedIds.has(ov.recipeId) ? "Planned ✓" : "Plan Tonight" }}
+          </v-btn>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -99,6 +133,24 @@ const auth = useMealieAuth();
 const route = useRoute();
 const groupSlug = computed(() => (route.params.groupSlug as string) || auth.user.value?.groupSlug || "home");
 const stats = ref<TimelineStats | null>(null);
+const plannedIds = ref<Set<string>>(new Set());
+
+async function planTonight(recipeId: string) {
+  if (!auth.isLoggedIn.value) return;
+  try {
+    await $fetch("/api/households/mealplans", {
+      method: "POST",
+      body: { date: new Date().toISOString().slice(0, 10), entryType: "dinner", recipeId },
+      headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
+    });
+    const next = new Set(plannedIds.value);
+    next.add(recipeId);
+    plannedIds.value = next;
+  }
+  catch {
+    // Non-blocking
+  }
+}
 
 const heatmapCells = computed(() => {
   const cells: Array<{ date: string; count: number; level: number }> = [];
@@ -233,5 +285,16 @@ onMounted(loadStats);
   font-family: var(--mise-font-mono, ui-monospace, monospace);
   font-size: 11px;
   color: var(--mise-text-muted, #64748b);
+}
+
+.mise-overdue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--mise-border);
+  background: var(--mise-surface-2);
+  font-size: 12.5px;
 }
 </style>

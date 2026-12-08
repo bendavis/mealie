@@ -140,6 +140,17 @@
         <v-btn v-if="meal.endDate" color="primary" :prepend-icon="$globals.icons.potSteam" @click="cookToday">
           {{ $t("meal-plan.cooking-it-today") }}
         </v-btn>
+        <v-btn
+          v-if="meal.recipe"
+          :color="isCooked ? 'success' : undefined"
+          :variant="isCooked ? 'tonal' : 'outlined'"
+          size="small"
+          :prepend-icon="isCooked ? 'mdi-check-circle' : 'mdi-check-circle-outline'"
+          :loading="markingCooked"
+          @click="toggleCooked"
+        >
+          {{ isCooked ? "Cooked" : "Cooked?" }}
+        </v-btn>
         <v-spacer />
         <v-btn
           :icon="$globals.icons.calendarEdit"
@@ -167,11 +178,18 @@
       </v-card-actions>
     </v-card>
   </v-menu>
+  <MealPlanCookedCheckInDialog
+    v-model="checkInOpen"
+    :recipe-name="meal.recipe?.name || name"
+    :saving="markingCooked"
+    @confirm="confirmCheckIn"
+  />
 </template>
 
 <script setup lang="ts">
 import { format, parseISO } from "date-fns";
 import MealPlanScaleControl from "~/components/Domain/Mealplan/MealPlanScaleControl.vue";
+import MealPlanCookedCheckInDialog from "~/components/Domain/Mealplan/MealPlanCookedCheckInDialog.vue";
 import RecipeCardMobile from "~/components/Domain/Recipe/RecipeCardMobile.vue";
 import { useUserApi } from "~/composables/api";
 import { useStaticRoutes } from "~/composables/api/static-routes";
@@ -248,6 +266,7 @@ function remove() {
 
 const isCooked = ref(Boolean((props.meal as any).cooked));
 const markingCooked = ref(false);
+const checkInOpen = ref(false);
 
 watch(
   () => (props.meal as any).cooked,
@@ -256,16 +275,15 @@ watch(
   },
 );
 
-async function toggleCooked() {
-  const next = !isCooked.value;
+async function persistCooked(cooked: boolean, rating: number | null = null, note: string | null = null) {
   markingCooked.value = true;
   try {
     await $fetch(`/api/households/mealplans/${props.meal.id}/cooked`, {
       method: "POST",
-      body: { cooked: next, createTimelineEvent: next },
+      body: { cooked, createTimelineEvent: cooked, rating, note },
       headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
     });
-    isCooked.value = next;
+    isCooked.value = cooked;
   }
   catch {
     // Non-blocking
@@ -273,6 +291,20 @@ async function toggleCooked() {
   finally {
     markingCooked.value = false;
   }
+}
+
+function toggleCooked() {
+  const next = !isCooked.value;
+  if (next && props.meal.recipe && !props.meal.recipe.rating) {
+    checkInOpen.value = true;
+    return;
+  }
+  persistCooked(next);
+}
+
+async function confirmCheckIn(payload: { rating: number | null; note: string | null }) {
+  checkInOpen.value = false;
+  await persistCooked(true, payload.rating, payload.note);
 }
 
 /** Moves a week entry onto today, so it's treated like any other meal made today */
