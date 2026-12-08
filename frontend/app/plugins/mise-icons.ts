@@ -1,4 +1,5 @@
 import {
+  mdiAlertOutline,
   mdiArrowCollapseLeft,
   mdiArrowExpandRight,
   mdiArrowUp,
@@ -98,6 +99,7 @@ export const MISE_ICONS = {
   star: mdiStar,
   starOutline: mdiStarOutline,
   graphOutline: mdiGraphOutline,
+  alertOutline: mdiAlertOutline,
 } as const;
 
 export default defineNuxtPlugin(() => {

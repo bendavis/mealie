@@ -5,6 +5,7 @@
       :scale="scale"
       :is-cook-mode="isCookMode"
       :storage-key="ingredientStorageKey"
+      @fix-unscaled="$emit('fix-unscaled', $event)"
     />
     <div v-if="!isEditMode && recipe.tools && recipe.tools.length > 0">
       <h2 class="mt-4 text-h5 font-weight-medium opacity-80">
@@ -55,6 +56,10 @@ const props = withDefaults(defineProps<Props>(), {
   isCookMode: false,
   ingredientStorageKey: undefined,
 });
+
+defineEmits<{
+  "fix-unscaled": [ingredient: any];
+}>();
 
 const { isOwnGroup } = useLoggedInState();
 
