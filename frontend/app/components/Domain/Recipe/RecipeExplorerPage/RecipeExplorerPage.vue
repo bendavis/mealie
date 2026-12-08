@@ -3,7 +3,7 @@
     <RecipeAtMentionBar
       v-model:view-mode="viewMode"
       v-model:active-filter="quickFilter"
-      v-model:search-query="composerSearch"
+      v-model:search-query="explorerSearchState.search"
       v-model:show-filters="showAdvancedFilters"
       :want-to-try-count="wantToTryIds.size"
     >
@@ -28,7 +28,7 @@
         :recipes="displayedRecipes"
         :group-slug="groupSlug"
         :want-to-try-ids="wantToTryIds"
-        :search="composerSearch"
+        :search="explorerSearchState.search"
         :quick-filter="quickFilter"
         @toggle-want-to-try="toggleWantToTry"
       />
@@ -64,6 +64,7 @@ import RecipeJevSearch from "~/components/Domain/Recipe/RecipeJevSearch.vue";
 import { useLoggedInState } from "~/composables/use-logged-in-state";
 import RecipeCardSection from "~/components/Domain/Recipe/RecipeCardSection.vue";
 import { useLazyRecipes } from "~/composables/recipes";
+import { useRecipeExplorerSearch } from "~/composables/use-recipe-explorer-search";
 import type { RecipeSummary } from "~/lib/api/types/recipe";
 
 const auth = useMealieAuth();
@@ -73,12 +74,12 @@ const { group } = useGroupSelf();
 const groupSlug = computed(() => (route.params.groupSlug as string) || auth.user.value?.groupSlug || "");
 
 const { recipes, appendRecipes, replaceRecipes } = useLazyRecipes(isOwnGroup.value ? null : groupSlug.value);
+const { state: explorerSearchState } = useRecipeExplorerSearch(groupSlug);
 
 const ready = ref(false);
 const searchComponent = ref<InstanceType<typeof RecipeExplorerPageSearch>>();
 const viewMode = ref<MiseRecipeViewMode>("cards");
 const quickFilter = ref<MiseQuickFilter>(null);
-const composerSearch = ref("");
 const showAdvancedFilters = ref(false);
 const wantToTryIds = ref<Set<string>>(new Set());
 
@@ -105,19 +106,6 @@ const displayedRecipes = computed(() => {
   }
   else if (quickFilter.value === "top-rated") {
     list = list.filter(r => (r.rating || 0) >= 4);
-  }
-  const q = composerSearch.value.trim().toLowerCase();
-  if (q) {
-    const terms = q.split(/\s+/).filter(Boolean);
-    list = list.filter((r) => {
-      const hay = [
-        r.name,
-        r.description,
-        ...(r.recipeCategory || []).map(c => c.name),
-        ...(r.tags || []).map(t => t.name),
-      ].filter(Boolean).join(" ").toLowerCase();
-      return terms.every(t => hay.includes(t));
-    });
   }
   return list;
 });
