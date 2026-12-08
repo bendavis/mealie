@@ -1,8 +1,24 @@
 <template>
   <div style="height: 100%;">
-    <v-row class="mb-0 mt-3 mx-7">
+    <v-row class="mb-0 mt-3 mx-7 align-center">
+      <v-col cols="auto" class="py-1">
+        <span
+          v-if="totalEvents > 0"
+          class="text-caption text-medium-emphasis"
+        >
+          Showing {{ timelineEvents.length }} of {{ totalEvents }} events
+        </span>
+      </v-col>
       <v-spacer />
-      <v-col class="text-right">
+      <v-col cols="auto" class="text-right py-1 d-flex align-center ga-2">
+        <v-btn
+          size="small"
+          :variant="preferences.types.includes('system') ? 'outlined' : 'tonal'"
+          :color="preferences.types.includes('system') ? undefined : 'primary'"
+          @click="toggleEventTypeOption('system')"
+        >
+          {{ preferences.types.includes("system") ? "Hide System Events" : "System Hidden" }}
+        </v-btn>
         <!-- Filters -->
         <v-menu
           offset-y
@@ -79,6 +95,18 @@
           @delete="deleteTimelineEvent(index)"
         />
       </v-timeline>
+      <div
+        v-if="hasMore && !loading"
+        class="d-flex justify-center py-6"
+      >
+        <v-btn
+          variant="outlined"
+          color="primary"
+          @click="loadMore"
+        >
+          Load More ({{ timelineEvents.length }} / {{ totalEvents }})
+        </v-btn>
+      </div>
     </div>
     <v-card
       v-else-if="!loading"
@@ -101,7 +129,7 @@
 </template>
 
 <script setup lang="ts">
-import { useThrottleFn, whenever } from "@vueuse/core";
+import { whenever } from "@vueuse/core";
 import RecipeTimelineItem from "./RecipeTimelineItem.vue";
 import type { TimelineEventEdit } from "./RecipeTimelineContextMenu.vue";
 import { useTimelinePreferences } from "~/composables/use-users/preferences";
@@ -131,8 +159,10 @@ const loading = ref(true);
 const ready = ref(false);
 
 const page = ref(1);
-const perPage = 32;
+const perPage = 20;
 const hasMore = ref(true);
+const totalEvents = ref(0);
+let initSeq = 0;
 
 const timelineEvents = ref([] as RecipeTimelineEventOut[]);
 const recipes = new Map<string, RecipeSummary>();
@@ -145,7 +175,6 @@ const eventTypeFilterState = computed(() => {
     };
   });
 });
-const screenBuffer = 4;
 
 whenever(
   () => props.modelValue,
@@ -252,7 +281,7 @@ async function updateRecipes(events: RecipeTimelineEventOut[]) {
   });
 }
 
-async function scrollTimelineEvents() {
+async function scrollTimelineEvents(seq: number) {
   const orderBy = "timestamp";
   const orderDirection = preferences.value.orderDirection === "asc" ? "asc" : "desc";
 
@@ -260,13 +289,21 @@ async function scrollTimelineEvents() {
   const queryFilter = `(${props.queryFilter}) AND eventType IN ${eventTypeValue}`;
 
   const response = await api.recipes.getAllTimelineEvents(page.value, perPage, { orderBy, orderDirection, queryFilter });
+  if (seq !== initSeq) {
+    return;
+  }
   page.value += 1;
   if (!response?.data) {
+    hasMore.value = false;
     return;
   }
 
+  const apiTotal = typeof response.data.total === "number" ? response.data.total : null;
+  if (apiTotal !== null) {
+    totalEvents.value = apiTotal;
+  }
   const events = response.data.items;
-  if (events.length < perPage) {
+  if (events.length < perPage || (apiTotal !== null && timelineEvents.value.length + events.length >= apiTotal)) {
     hasMore.value = false;
     if (!events.length) {
       return;
@@ -277,60 +314,76 @@ async function scrollTimelineEvents() {
   if (props.showRecipeCards) {
     await updateRecipes(events);
   }
+  if (seq !== initSeq) {
+    return;
+  }
 
   // this is set last so Vue knows to re-render
   timelineEvents.value.push(...events);
 }
 
 async function initializeTimelineEvents() {
+  const seq = ++initSeq;
   loading.value = true;
   ready.value = false;
 
   page.value = 1;
   hasMore.value = true;
+  totalEvents.value = 0;
   timelineEvents.value = [];
-  await scrollTimelineEvents();
+  await scrollTimelineEvents(seq);
 
-  ready.value = true;
-  loading.value = false;
+  if (seq === initSeq) {
+    ready.value = true;
+    loading.value = false;
+  }
 }
 
-const infiniteScroll = useThrottleFn(async () => {
+async function loadMore() {
   if (!hasMore.value || loading.value) {
     return;
   }
+  const seq = initSeq;
   loading.value = true;
   try {
-    await scrollTimelineEvents();
+    await scrollTimelineEvents(seq);
   }
   finally {
-    loading.value = false;
+    if (seq === initSeq) {
+      loading.value = false;
+    }
   }
-}, 500);
+}
 
 // preload events
 initializeTimelineEvents();
 
-onMounted(
-  () => {
-    document.onscroll = () => {
-      // if the inner element is scrollable, let its scroll event handle the infiniteScroll
-      const timelineContainerElement = document.getElementById("timeline-container");
-      if (timelineContainerElement) {
-        const { clientHeight, scrollHeight } = timelineContainerElement;
+const screenBuffer = 0.25;
 
-        // if scrollHeight == clientHeight, the element is not scrollable, so we need to look at the global position
-        // if scrollHeight > clientHeight, it is scrollable and we don't need to do anything here
-        if (scrollHeight > clientHeight) {
-          return;
-        }
-      }
+function handleDocumentScroll() {
+  if (!hasMore.value || loading.value) {
+    return;
+  }
+  const timelineContainerElement = document.getElementById("timeline-container");
+  if (timelineContainerElement) {
+    const { clientHeight, scrollHeight } = timelineContainerElement;
+    if (scrollHeight > clientHeight) {
+      return;
+    }
+  }
+  const bottomOfWindow = document.documentElement.scrollTop + window.innerHeight >= document.documentElement.offsetHeight - (window.innerHeight * screenBuffer);
+  if (bottomOfWindow) {
+    void loadMore();
+  }
+}
 
-      const bottomOfWindow = document.documentElement.scrollTop + window.innerHeight >= document.documentElement.offsetHeight - (window.innerHeight * screenBuffer);
-      if (bottomOfWindow) {
-        infiniteScroll();
-      }
-    };
-  },
-);
+onMounted(() => {
+  document.onscroll = handleDocumentScroll;
+});
+
+onUnmounted(() => {
+  if (document.onscroll === handleDocumentScroll) {
+    document.onscroll = null;
+  }
+});
 </script>
