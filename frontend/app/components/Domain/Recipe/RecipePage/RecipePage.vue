@@ -64,7 +64,7 @@
               v-model:scale="scale"
               :recipe="recipe"
               @start-cooking="showCockpit = true"
-              @open-ai-studio="showAiStudio = true"
+              @open-ai-studio="openAiStudio('cost')"
             />
           </div>
           <div>
@@ -91,6 +91,7 @@
                 :scale="scale"
                 :ingredient-storage-key="ingredientStorageKey"
                 class="pr-2"
+                @fix-unscaled="openAiStudio('organize')"
               />
               <RecipePageOrganizers v-if="$vuetify.display.mdAndUp" v-model="recipe" class="pr-2" @item-selected="chipClicked" />
             </v-col>
@@ -234,6 +235,8 @@
     <RecipeAiStudioDialog
       v-model="showAiStudio"
       :recipe="recipe"
+      :initial-tab="aiStudioTab"
+      @recipe-updated="onAiRecipeUpdated"
     />
   </div>
 </template>
@@ -287,6 +290,18 @@ const { isOwnGroup } = useLoggedInState();
 
 const showCockpit = ref(false);
 const showAiStudio = ref(false);
+const aiStudioTab = ref<"cost" | "twist" | "organize" | "photo">("cost");
+
+function openAiStudio(tab: "cost" | "twist" | "organize" | "photo" = "cost") {
+  aiStudioTab.value = tab;
+  showAiStudio.value = true;
+}
+
+function onAiRecipeUpdated(updated: Record<string, any>) {
+  if (updated && recipe.value) {
+    Object.assign(recipe.value, updated);
+  }
+}
 const recipeTabs = useRecipeTabs();
 
 watch(

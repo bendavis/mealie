@@ -205,17 +205,38 @@
         <!-- Tab 3: Organize & Clean -->
         <div v-else-if="tab === 'organize'">
           <p class="text-body-2 text-medium-emphasis mb-3">
-            Normalize ingredient units, detect step durations, and link ingredients to steps for Cook Mode.
+            Parse unparsed quantities/units so scaling works cleanly, detect step durations, and link ingredients to steps for Cook Mode.
           </p>
-          <v-btn
-            color="primary"
-            variant="flat"
-            :loading="loading"
-            :prepend-icon="$miseIcons.autoFix"
-            @click="runOrganize"
+          <div class="d-flex flex-wrap ga-2">
+            <v-btn
+              color="primary"
+              variant="flat"
+              :loading="fixingIngredients"
+              :prepend-icon="$miseIcons.sparkles"
+              @click="fixUnscaledIngredients"
+            >
+              Parse &amp; Fix Ingredients
+            </v-btn>
+            <v-btn
+              color="primary"
+              variant="tonal"
+              :loading="loading"
+              :prepend-icon="$miseIcons.autoFix"
+              @click="runOrganize"
+            >
+              Analyze Steps &amp; Timers
+            </v-btn>
+          </div>
+
+          <v-alert
+            v-if="fixMessage"
+            :type="fixError ? 'warning' : 'success'"
+            variant="tonal"
+            density="compact"
+            class="mt-4"
           >
-            Analyze Recipe
-          </v-btn>
+            {{ fixMessage }}
+          </v-alert>
 
           <div
             v-if="organizeResult"
@@ -317,22 +338,40 @@ import type { Recipe } from "~/lib/api/types/recipe";
 interface Props {
   modelValue: boolean;
   recipe: Recipe;
+  initialTab?: "cost" | "twist" | "organize" | "photo";
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  initialTab: "cost",
+});
 
-defineEmits<{
+const emit = defineEmits<{
   "update:modelValue": [val: boolean];
+  "recipe-updated": [recipe: Recipe];
 }>();
 
 const aiApi = useMiseAiApi();
 const auth = useMealieAuth();
 const router = useRouter();
 const route = useRoute();
-const tab = ref<"cost" | "twist" | "organize" | "photo">("cost");
+const tab = ref<"cost" | "twist" | "organize" | "photo">(props.initialTab);
 const loading = ref(false);
 const forking = ref(false);
 const applyingOrg = ref(false);
+const fixingIngredients = ref(false);
+const fixMessage = ref("");
+const fixError = ref(false);
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open) {
+      tab.value = props.initialTab;
+      fixMessage.value = "";
+      fixError.value = false;
+    }
+  },
+);
 
 const costResult = ref<RecipeNutritionCostOut | null>(null);
 const twistPrompt = ref("");
@@ -372,6 +411,74 @@ async function runOrganize() {
   }
   finally {
     loading.value = false;
+  }
+}
+
+async function fixUnscaledIngredients() {
+  if (!props.recipe.slug || !auth.loggedIn.value) return;
+  const origList = props.recipe.recipeIngredient || [];
+  if (!origList.length) return;
+
+  fixingIngredients.value = true;
+  fixMessage.value = "";
+  fixError.value = false;
+  const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
+
+  try {
+    const rawLines = origList.map(i => (i.originalText || i.note || i.display || "").trim());
+    let parsed: Array<{ ingredient: Record<string, any> }> | null = null;
+
+    // Try OpenAI parser first if configured, fall back cleanly to Mealie's NLP/Brute parser
+    for (const parserName of ["openai", "nlp", "brute"] as const) {
+      try {
+        const res = await $fetch<Array<{ ingredient: Record<string, any> }>>("/api/parser/ingredients", {
+          method: "POST",
+          body: { parser: parserName, ingredients: rawLines },
+          headers,
+        });
+        if (Array.isArray(res) && res.length === origList.length) {
+          parsed = res;
+          break;
+        }
+      }
+      catch {
+        // Try next parser
+      }
+    }
+
+    if (!parsed) {
+      fixError.value = true;
+      fixMessage.value = "Could not parse ingredients right now. Try editing the recipe manually.";
+      return;
+    }
+
+    const updatedIngredients = origList.map((orig, idx) => {
+      const p = parsed![idx]?.ingredient || {};
+      return {
+        ...orig,
+        quantity: p.quantity ?? orig.quantity ?? 0,
+        unit: p.unit ?? orig.unit ?? null,
+        food: p.food ?? orig.food ?? null,
+        note: p.note ?? "",
+        originalText: orig.originalText || rawLines[idx],
+        disableAmount: false,
+      };
+    });
+
+    const saved = await $fetch<Recipe>(`/api/recipes/${props.recipe.slug}`, {
+      method: "PATCH",
+      body: { recipeIngredient: updatedIngredients },
+      headers,
+    });
+    emit("recipe-updated", saved);
+    fixMessage.value = `Parsed and updated ${updatedIngredients.length} ingredients — scaling is now ready!`;
+  }
+  catch {
+    fixError.value = true;
+    fixMessage.value = "Failed to save parsed ingredients.";
+  }
+  finally {
+    fixingIngredients.value = false;
   }
 }
 

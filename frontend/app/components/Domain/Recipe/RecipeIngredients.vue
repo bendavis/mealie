@@ -42,11 +42,26 @@
             />
           </template>
           <v-list-item-title>
-            <RecipeIngredientListItem
-              :ingredient="ingredient"
-              :scale="scale"
-              show-substitutions
-            />
+            <div class="d-flex align-center ga-2 flex-wrap">
+              <RecipeIngredientListItem
+                :ingredient="ingredient"
+                :scale="scale"
+                show-substitutions
+              />
+              <button
+                v-if="isUnscaledWarning(ingredient)"
+                type="button"
+                class="mise-unscaled-warn"
+                title="This ingredient didn't scale cleanly — click to fix with AI"
+                aria-label="Ingredient did not scale; click to fix with AI"
+                @click.stop="emit('fix-unscaled', ingredient)"
+              >
+                <v-icon size="15">
+                  {{ $miseIcons.alertOutline }}
+                </v-icon>
+                <span>Fix</span>
+              </button>
+            </div>
           </v-list-item-title>
         </v-list-item>
       </div>
@@ -72,6 +87,28 @@ const props = withDefaults(defineProps<Props>(), {
   isCookMode: false,
   storageKey: undefined,
 });
+
+const emit = defineEmits<{
+  "fix-unscaled": [ingredient: RecipeIngredient];
+}>();
+
+const LEADING_AMOUNT_RE = /^\s*(?:\d+(?:[.,/]\d+)?|[¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|[⁰¹²³⁴⁵⁶⁷⁸⁹]+\s*[/⁄]\s*[₀₁₂₃₄₅₆₇₈₉]+)/;
+
+function isUnscaledWarning(ingredient: RecipeIngredient): boolean {
+  if (Math.abs((props.scale ?? 1) - 1) < 0.001) return false;
+  const qty = ingredient.quantity ?? 0;
+  const rawNote = (ingredient.note || "").trim();
+  const rawText = (ingredient.note || ingredient.display || ingredient.originalText || "").trim();
+  // Case 1: unparsed quantity (0 or disabled) but text clearly starts with an amount
+  if ((qty === 0 || ingredient.disableAmount) && LEADING_AMOUNT_RE.test(rawText)) {
+    return true;
+  }
+  // Case 2: quantity exists but unit/food are missing and note ALSO starts with an amount (causes double-fraction)
+  if (qty > 0 && !ingredient.unit && !ingredient.food && LEADING_AMOUNT_RE.test(rawNote)) {
+    return true;
+  }
+  return false;
+}
 
 const { parseIngredientText } = useIngredientTextParser();
 
@@ -156,5 +193,27 @@ function setChecked(index: number, value: boolean) {
 .ingredient-list-item .v-selection-control {
   align-self: flex-start;
   margin-top: -9px;
+}
+
+.mise-unscaled-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+  font-family: var(--mise-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mise-unscaled-warn:hover {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #f59e0b;
 }
 </style>
