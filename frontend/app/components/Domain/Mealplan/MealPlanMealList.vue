@@ -5,7 +5,7 @@
     :group="{ name: 'meals', pull: past ? 'clone' : true, put: true }"
     :clone="copyMeal"
     class="meal-list"
-    :class="[`meal-list--${density}`, { 'meal-list--row': row }]"
+    :class="[`meal-list--${density}`, { 'meal-list--row': row, 'meal-list--queue-over': isQueueDragOver }]"
     :data-index="calendar.indexOf(plan)"
     :disabled="disabled"
     :handle="density === 'card' && calendar.coarsePointer.value ? '.meal-drag-handle' : undefined"
@@ -17,6 +17,9 @@
     ghost-class="meal-ghost"
     @start="calendar.onStart"
     @end="calendar.onEnd"
+    @dragover="onQueueDragOver"
+    @dragleave="isQueueDragOver = false"
+    @drop="onQueueDrop"
   >
     <div
       v-for="(meal, index) in meals"
@@ -46,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { format } from "date-fns";
 import { VueDraggable } from "vue-draggable-plus";
 import MealPlanEntry from "~/components/Domain/Mealplan/MealPlanEntry.vue";
 import type { MealsByDate } from "~/composables/use-group-mealplan";
@@ -69,12 +73,53 @@ const props = defineProps<{
 }>();
 
 const calendar = useMealPlanCalendar();
+const auth = useMealieAuth();
+const isQueueDragOver = ref(false);
 
 const key = computed(() => planKey(props.plan));
 const meals = computed(() => calendar.lists[key.value] ?? []);
 // With one meal over the limit, the meal fits where the link would go
 const shownCount = computed(() => props.limit && meals.value.length > props.limit ? props.limit - 1 : meals.value.length);
 const hiddenCount = computed(() => props.limit ? meals.value.length - shownCount.value : 0);
+
+function onQueueDragOver(e: DragEvent) {
+  if (!e.dataTransfer?.types.includes("application/x-mise-queue-recipe")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  isQueueDragOver.value = true;
+}
+
+async function onQueueDrop(e: DragEvent) {
+  const raw = e.dataTransfer?.getData("application/x-mise-queue-recipe");
+  isQueueDragOver.value = false;
+  if (!raw) return;
+  e.preventDefault();
+  e.stopPropagation();
+
+  try {
+    const item = JSON.parse(raw) as { recipeId: string; slug: string; name: string };
+    const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
+    await $fetch("/api/households/mealplans", {
+      method: "POST",
+      body: {
+        date: format(props.plan.date, "yyyy-MM-dd"),
+        endDate: props.plan.endDate ? format(props.plan.endDate, "yyyy-MM-dd") : null,
+        entryType: "dinner",
+        recipeId: item.recipeId,
+      },
+      headers,
+    });
+    await $fetch(`/api/households/self/recipes/${item.slug}/want-to-try`, {
+      method: "DELETE",
+      headers,
+    }).catch(() => {});
+    window.dispatchEvent(new CustomEvent("mise:queue-updated", { detail: { recipeId: item.recipeId } }));
+    await calendar.actions.refresh();
+  }
+  catch {
+    // Non-blocking
+  }
+}
 </script>
 
 <style scoped>
@@ -135,5 +180,12 @@ const hiddenCount = computed(() => props.limit ? meals.value.length - shownCount
 
 .meal-ghost {
   opacity: 0.4;
+}
+
+.meal-list--queue-over {
+  outline: 2px dashed rgb(var(--v-theme-primary));
+  outline-offset: -2px;
+  border-radius: 6px;
+  background-color: rgba(var(--v-theme-primary), 0.08);
 }
 </style>

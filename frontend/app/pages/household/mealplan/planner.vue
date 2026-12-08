@@ -122,8 +122,6 @@
       </v-menu>
     </div>
 
-    <MealPlanUnassignedQueue @assigned="actions.refresh()" />
-
     <v-expand-transition>
       <v-card v-if="!sidebar && calendarOpen" variant="flat" border class="mb-3 d-flex justify-center">
         <MealPlanRangeCalendar
@@ -145,6 +143,7 @@
             @select="select"
           />
         </v-card>
+        <MealPlanUnassignedQueue />
       </aside>
       <div class="planner-main">
         <NuxtPage

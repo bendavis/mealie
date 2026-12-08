@@ -1,115 +1,74 @@
 <template>
-  <section
+  <v-card
     v-if="queuedRecipes.length > 0"
-    class="mise-queue-bar mb-3"
+    variant="flat"
+    border
+    class="mise-queue-sidebar mt-3"
   >
     <div class="mise-queue-head">
-      <div class="d-flex align-center ga-2">
-        <span class="mise-queue-eyebrow">UNASSIGNED MEAL QUEUE ({{ queuedRecipes.length }})</span>
-        <span class="mise-queue-hint d-none d-sm-inline">Pick a day to place on your calendar</span>
-      </div>
-      <button
-        type="button"
-        class="mise-queue-toggle"
-        @click="collapsed = !collapsed"
-      >
-        {{ collapsed ? "Show" : "Hide" }}
-      </button>
+      <span class="mise-queue-eyebrow">UNASSIGNED ({{ queuedRecipes.length }})</span>
+      <span class="mise-queue-hint">Drag onto calendar</span>
     </div>
 
-    <div
-      v-if="!collapsed"
-      class="mise-queue-list"
-    >
+    <div class="mise-queue-items">
       <div
         v-for="item in queuedRecipes"
         :key="item.recipeId"
-        class="mise-queue-card"
+        class="mise-queue-row"
+        draggable="true"
+        @dragstart="onDragStart($event, item)"
       >
-        <div class="d-flex align-center justify-space-between ga-2 mb-2">
-          <div class="d-flex align-center ga-2 min-w-0">
-            <div class="mise-queue-thumb">
-              <RecipeCardImage
-                :recipe-id="item.recipeId"
-                :slug="item.slug"
-                :image-version="item.image"
-                tiny
-                :height="34"
-                :min-height="34"
-              />
-            </div>
-            <NuxtLink
-              :to="`/g/${groupSlug}/r/${item.slug}`"
-              class="mise-queue-name text-truncate"
-            >
-              {{ item.name }}
-            </NuxtLink>
-          </div>
-          <button
-            type="button"
-            class="mise-queue-remove"
-            aria-label="Remove from queue"
-            @click="removeFromQueue(item)"
-          >
-            ×
-          </button>
+        <div class="mise-queue-thumb">
+          <RecipeCardImage
+            :recipe-id="item.recipeId"
+            :slug="item.slug"
+            :image-version="item.image"
+            tiny
+            :height="32"
+            :min-height="32"
+          />
         </div>
-
-        <!-- 1-Tap Day Assignment Pills -->
-        <div class="mise-day-pills">
-          <button
-            v-for="day in upcomingDays"
-            :key="day.iso"
-            type="button"
-            class="mise-day-pill"
-            :disabled="assigningId === item.recipeId"
-            @click="assignToDate(item, day.iso)"
-          >
-            {{ day.label }}
-          </button>
-        </div>
+        <NuxtLink
+          :to="`/g/${groupSlug}/r/${item.slug}`"
+          class="mise-queue-name text-truncate"
+          :title="item.name"
+          draggable="false"
+        >
+          {{ item.name }}
+        </NuxtLink>
+        <button
+          type="button"
+          class="mise-queue-remove"
+          aria-label="Remove from queue"
+          title="Remove"
+          @click="removeFromQueue(item)"
+        >
+          ×
+        </button>
       </div>
     </div>
-  </section>
+  </v-card>
 </template>
 
 <script setup lang="ts">
 import RecipeCardImage from "~/components/Domain/Recipe/RecipeCardImage.vue";
 
-interface QueuedRecipe {
+export interface QueuedMealItem {
   recipeId: string;
   slug: string;
   name: string;
   image?: unknown;
 }
 
-const emit = defineEmits<{
-  assigned: [];
-}>();
-
 const auth = useMealieAuth();
 const groupSlug = computed(() => auth.user.value?.groupSlug || "home");
+const queuedRecipes = ref<QueuedMealItem[]>([]);
 
-const collapsed = ref(false);
-const assigningId = ref<string | null>(null);
-const queuedRecipes = ref<QueuedRecipe[]>([]);
-
-const upcomingDays = computed(() => {
-  const days: Array<{ iso: string; label: string }> = [];
-  const base = new Date();
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(base);
-    d.setDate(base.getDate() + i);
-    const iso = d.toISOString().slice(0, 10);
-    const label = i === 0
-      ? "Today"
-      : i === 1
-        ? "Tmrw"
-        : new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(d);
-    days.push({ iso, label });
-  }
-  return days;
-});
+function onDragStart(e: DragEvent, item: QueuedMealItem) {
+  if (!e.dataTransfer) return;
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("application/x-mise-queue-recipe", JSON.stringify(item));
+}
 
 async function loadQueue() {
   if (!auth.loggedIn.value) return;
@@ -121,9 +80,8 @@ async function loadQueue() {
       return;
     }
     const idSet = new Set(raw.map(r => r.recipeId));
-    // Resolve recipe names/slugs from library
     const res = await $fetch<{ items: Array<{ id: string; slug: string; name: string; image?: unknown }> }>("/api/recipes", {
-      params: { perPage: 200 },
+      params: { perPage: 250 },
       headers,
     });
     const byId = new Map((res.items || []).map(r => [r.id, r]));
@@ -132,36 +90,14 @@ async function loadQueue() {
         const rec = byId.get(item.recipeId);
         return rec ? { recipeId: rec.id, slug: rec.slug, name: rec.name, image: rec.image } : null;
       })
-      .filter((x): x is QueuedRecipe => Boolean(x && idSet.has(x.recipeId)));
+      .filter((x): x is QueuedMealItem => Boolean(x && idSet.has(x.recipeId)));
   }
   catch {
     queuedRecipes.value = [];
   }
 }
 
-async function assignToDate(item: QueuedRecipe, dateIso: string) {
-  assigningId.value = item.recipeId;
-  const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
-  try {
-    await $fetch("/api/households/mealplans", {
-      method: "POST",
-      body: { date: dateIso, entryType: "dinner", recipeId: item.recipeId },
-      headers,
-    });
-    // Graduate out of unassigned queue once placed on the calendar
-    await $fetch(`/api/households/self/recipes/${item.slug}/want-to-try`, {
-      method: "DELETE",
-      headers,
-    });
-    queuedRecipes.value = queuedRecipes.value.filter(q => q.recipeId !== item.recipeId);
-    emit("assigned");
-  }
-  finally {
-    assigningId.value = null;
-  }
-}
-
-async function removeFromQueue(item: QueuedRecipe) {
+async function removeFromQueue(item: QueuedMealItem) {
   const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
   queuedRecipes.value = queuedRecipes.value.filter(q => q.recipeId !== item.recipeId);
   try {
@@ -175,14 +111,28 @@ async function removeFromQueue(item: QueuedRecipe) {
   }
 }
 
-onMounted(loadQueue);
+function onQueueChanged(e: Event) {
+  const detail = (e as CustomEvent<{ recipeId?: string }>).detail;
+  if (detail?.recipeId) {
+    queuedRecipes.value = queuedRecipes.value.filter(q => q.recipeId !== detail.recipeId);
+  }
+  else {
+    loadQueue();
+  }
+}
+
+onMounted(() => {
+  loadQueue();
+  window.addEventListener("mise:queue-updated", onQueueChanged);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("mise:queue-updated", onQueueChanged);
+});
 </script>
 
 <style scoped>
-.mise-queue-bar {
-  border: 1px solid var(--mise-border);
-  border-radius: 10px;
-  background: var(--mise-surface);
+.mise-queue-sidebar {
   overflow: hidden;
 }
 
@@ -190,57 +140,67 @@ onMounted(loadQueue);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 14px;
+  gap: 6px;
+  padding: 8px 10px;
   background: var(--mise-surface-2);
   border-bottom: 1px solid var(--mise-border);
 }
 
 .mise-queue-eyebrow {
   font-family: var(--mise-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--mise-accent);
 }
 
 .mise-queue-hint {
-  font-size: 12px;
-  color: var(--mise-text-muted);
+  font-size: 10.5px;
+  color: var(--mise-text-faint);
 }
 
-.mise-queue-toggle {
-  font-family: var(--mise-mono);
-  font-size: 11px;
-  color: var(--mise-text-muted);
-  border: none;
-  background: transparent;
-  cursor: pointer;
+.mise-queue-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  max-height: 360px;
+  overflow-y: auto;
 }
 
-.mise-queue-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
-  padding: 12px 14px;
-}
-
-.mise-queue-card {
-  padding: 10px 12px;
-  border-radius: 8px;
+.mise-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 7px;
   border: 1px solid var(--mise-border);
   background: var(--mise-bg);
+  cursor: grab;
+  transition: border-color 120ms ease;
+}
+
+.mise-queue-row:hover {
+  border-color: var(--mise-accent);
+}
+
+.mise-queue-row:active {
+  cursor: grabbing;
 }
 
 .mise-queue-thumb {
-  width: 34px;
-  height: 34px;
-  border-radius: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
   overflow: hidden;
   flex-shrink: 0;
+  pointer-events: none;
 }
 
 .mise-queue-name {
-  font-size: 13.5px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--mise-text);
   text-decoration: none;
@@ -254,37 +214,14 @@ onMounted(loadQueue);
   border: none;
   background: transparent;
   color: var(--mise-text-faint);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1;
   cursor: pointer;
-  padding: 0 4px;
+  padding: 2px 4px;
+  flex-shrink: 0;
 }
 
 .mise-queue-remove:hover {
-  color: var(--mise-accent);
-}
-
-.mise-day-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.mise-day-pill {
-  padding: 2px 7px;
-  border-radius: 6px;
-  font-family: var(--mise-mono);
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid var(--mise-border-strong);
-  background: var(--mise-surface);
-  color: var(--mise-text-muted);
-  cursor: pointer;
-}
-
-.mise-day-pill:hover {
-  border-color: var(--mise-accent);
-  background: var(--mise-primary-soft);
   color: var(--mise-accent);
 }
 </style>
