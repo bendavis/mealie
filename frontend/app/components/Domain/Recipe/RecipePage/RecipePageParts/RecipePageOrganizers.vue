@@ -69,7 +69,7 @@
     </v-card>
 
     <RecipeNutrition
-      v-if="recipe.settings.showNutrition"
+      v-if="showNutritionSection"
       v-model="recipe.nutrition"
       class="mt-4"
       :edit="isEditForm"
@@ -100,4 +100,12 @@ const { isEditForm, imageKey } = usePageState(recipe.value.slug);
 const { recipeImage } = useStaticRoutes();
 
 const heroImageUrl = computed(() => recipe.value.image ? recipeImage(recipe.value.id, recipe.value.image, imageKey.value) : undefined);
+
+const hasNutritionData = computed(() => {
+  const n = recipe.value.nutrition;
+  if (!n) return false;
+  return Object.values(n).some(v => v !== null && v !== undefined && String(v).trim() !== "");
+});
+
+const showNutritionSection = computed(() => isEditForm.value || recipe.value.settings?.showNutrition || hasNutritionData.value);
 </script>
