@@ -9,8 +9,18 @@ export interface OpenRecipeTab {
 
 const STORAGE_KEY = "mealie.mise.openRecipeTabs";
 
+// Shared singleton so AppRecipeTabBar, RecipePage, TableView, and SwipeDeck stay in sync
+let _sharedTabs: ReturnType<typeof useLocalStorage<OpenRecipeTab[]>> | null = null;
+
+function getSharedTabs() {
+  if (!_sharedTabs) {
+    _sharedTabs = useLocalStorage<OpenRecipeTab[]>(STORAGE_KEY, []);
+  }
+  return _sharedTabs;
+}
+
 export function useRecipeTabs() {
-  const openTabs = useLocalStorage<OpenRecipeTab[]>(STORAGE_KEY, []);
+  const openTabs = getSharedTabs();
 
   function openTab(tab: OpenRecipeTab) {
     const existing = openTabs.value.find(
