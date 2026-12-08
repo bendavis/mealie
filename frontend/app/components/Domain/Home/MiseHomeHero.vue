@@ -3,18 +3,15 @@
     v-if="auth.loggedIn.value"
     class="mise-home-wrap"
   >
-    <div class="mise-page-head">
-      <div>
-        <div class="mise-page-eyebrow">
-          {{ todayLabel }}
-        </div>
-        <h1 class="mise-page-title">
-          {{ greeting }}, {{ firstName }}
-        </h1>
-      </div>
+    <div class="mise-home-strip">
+      <span class="mise-page-eyebrow mb-0">{{ todayLabel }}</span>
       <div class="d-flex align-center ga-2 flex-wrap">
-        <span class="mise-stat-pill">Cooked YTD: <strong>{{ stats?.mealsCookedYtd ?? 0 }}</strong></span>
-        <span class="mise-stat-pill">Streak: <strong>{{ stats?.currentStreakDays ?? 0 }}d</strong></span>
+        <NuxtLink
+          :to="`/g/${groupSlug}/recipes/timeline`"
+          class="mise-stat-pill mise-stat-pill--link"
+        >
+          Cooked: <strong>{{ stats?.mealsCookedYtd ?? 0 }}</strong> · {{ stats?.currentStreakDays ?? 0 }}d streak
+        </NuxtLink>
         <span class="mise-stat-pill">Want to Try: <strong>{{ wantToTryCount }}</strong></span>
         <NuxtLink
           to="/household/pantry"
@@ -196,14 +193,6 @@ const route = useRoute();
 const aiApi = useMiseAiApi();
 
 const groupSlug = computed(() => (route.params.groupSlug as string) || auth.user.value?.groupSlug || "home");
-const firstName = computed(() => auth.user.value?.fullName?.split(" ")[0] || "Chef");
-
-const greeting = computed(() => {
-  const hr = new Date().getHours();
-  if (hr < 12) return "Good morning";
-  if (hr < 17) return "Good afternoon";
-  return "Good evening";
-});
 
 const todayLabel = computed(() =>
   new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric" }).format(new Date()),
@@ -283,12 +272,21 @@ onMounted(loadHomeData);
 .mise-home-wrap {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 20px 24px 16px;
+  padding: 12px 24px 12px;
+}
+
+.mise-home-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
 }
 
 @media (max-width: 780px) {
   .mise-home-wrap {
-    padding: 14px 16px 12px;
+    padding: 10px 16px 10px;
   }
 }
 
