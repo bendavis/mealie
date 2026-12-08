@@ -10,7 +10,6 @@ from mealie.repos.repository_factory import AllRepositories
 from mealie.schema.ai.mise_ai import (
     AiChatRequest,
     AiChatResponse,
-    AiToolExecution,
     IngredientNutritionCostItem,
     OrganizeFixItem,
     RecipeGenerateImageOut,
@@ -21,7 +20,6 @@ from mealie.schema.ai.mise_ai import (
     SmartFillSuggestion,
     StepIngredientLinkPreview,
 )
-from mealie.schema.household.group_shopping_list import ShoppingListItemCreate
 from mealie.schema.recipe.recipe import RecipeOut
 from mealie.services._base_service import BaseService
 from mealie.services.recipe.recipe_data_service import RecipeDataService
@@ -328,101 +326,9 @@ class MiseAiService(BaseService):
             return None
 
     async def chat(self, req: AiChatRequest) -> AiChatResponse:
-        low = req.message.lower()
-        tools_used: list[AiToolExecution] = []
-
-        # 1. Context-aware "Add to [store] list"
-        if "add" in low and ("list" in low or "heb" in low or "costco" in low or "store" in low):
-            lists = self.repos.group_shopping_lists.get_all()
-            target = next((sl for sl in lists if sl.name and sl.name.lower() in low), lists[0] if lists else None)
-            recipe = self._get_recipe(req.context.recipe_slug) if req.context.recipe_slug else None
-            if target and recipe:
-                added = 0
-                for ing in recipe.recipe_ingredient or []:
-                    self.repos.group_shopping_list_items.create(
-                        ShoppingListItemCreate(
-                            shopping_list_id=target.id,
-                            note=ing.display or ing.note or (ing.food.name if ing.food else ""),
-                            quantity=ing.quantity or 1.0,
-                        )
-                    )
-                    added += 1
-                tools_used.append(
-                    AiToolExecution(
-                        tool="update_shopping_list",
-                        summary=f"Added {added} items from {recipe.name} to {target.name}",
-                    )
-                )
-                return AiChatResponse(
-                    reply=f"Added {added} ingredients from **{recipe.name}** to **{target.name}**.",
-                    tools_used=tools_used,
-                    mutated=True,
-                    navigate_to=f"/shopping-lists/{target.id}",
-                )
-
-        # 2. Cross-list meats / shopping query
-        if any(k in low for k in ("meat", "seafood", "shopping", "buy", "expir")):
-            lists = self.repos.group_shopping_lists.get_all()
-            lines: list[str] = []
-            for sl in lists:
-                unchecked = [it for it in (sl.list_items or []) if not it.checked]
-                if "meat" in low or "seafood" in low:
-                    unchecked = [
-                        it
-                        for it in unchecked
-                        if any(
-                            w in ((it.food.name if it.food else "") + " " + (it.note or "")).lower()
-                            for w in (
-                                "chicken",
-                                "beef",
-                                "salmon",
-                                "pork",
-                                "steak",
-                                "sausage",
-                                "bacon",
-                                "shrimp",
-                                "fish",
-                            )
-                        )
-                    ]
-                for it in unchecked:
-                    label = (it.food.name if it.food else None) or it.note or "Item"
-                    lines.append(f"- **{label}** ({sl.name})")
-            tools_used.append(AiToolExecution(tool="read_shopping_lists", summary=f"Scanned {len(lists)} lists"))
-            reply = (
-                f"Found {len(lines)} matching items across your {len(lists)} shopping lists:\n" + "\n".join(lines[:12])
-                if lines
-                else "No matching unchecked items across your shopping lists."
-            )
-            return AiChatResponse(reply=reply, tools_used=tools_used)
-
-        # 3. Nutrition / cost on active screen recipe
-        if (
-            any(k in low for k in ("nutri", "calor", "macro", "cost", "price", "facts", "label"))
-            and req.context.recipe_slug
-        ):
-            recipe = self._get_recipe(req.context.recipe_slug)
-            if recipe:
-                res = self.compute_nutrition_and_cost(recipe)
-                tools_used.append(AiToolExecution(tool="compute_nutrition", summary=f"Analyzed {recipe.name}"))
-                return AiChatResponse(
-                    reply=(
-                        f"{recipe.name} (~{res.servings} servings)\n"
-                        f"• Calories: {res.calories_per_serving} kcal / serving\n"
-                        f"• Protein: {res.protein_g}g | Carbs: {res.carbs_g}g | Fat: {res.fat_g}g\n"
-                        f"• Est. Cost: ${res.estimated_cost_per_serving_usd:.2f}/serving "
-                        f"(${res.estimated_total_cost_usd:.2f} total)"
-                    ),
-                    tools_used=tools_used,
-                )
-
-        # 4. General recipe search + live BYOK LLM completion when configured
+        # Build scoped kitchen snapshot for the configured BYOK LLM — never fake AI with keyword regexes.
         all_recipes = self.repos.recipes.get_all()
-        matches = [r for r in all_recipes if any(tok in (r.name or "").lower() for tok in low.split() if len(tok) > 3)]
-        tools_used.append(AiToolExecution(tool="search_recipes", summary=f"Searched {len(all_recipes)} recipes"))
-
-        # Build compact scoped kitchen snapshot (including full active recipe ingredients!) for BYOK LLM
-        recipe_names = ", ".join(r.name for r in all_recipes[:20] if r.name)
+        recipe_names = ", ".join(r.name for r in all_recipes[:25] if r.name)
         active_recipe = self._get_recipe(req.context.recipe_slug) if req.context.recipe_slug else None
         active_ctx = ""
         if active_recipe:
@@ -436,6 +342,7 @@ class MiseAiService(BaseService):
                 f"(yield: {active_recipe.recipe_yield or active_recipe.recipe_servings or '4 servings'}). "
                 f"Ingredients: {ing_text}."
             )
+
         llm_reply = await self._call_byok_llm(
             system_prompt=(
                 "You are Mise, a concise, practical kitchen assistant for a self-hosted Mealie recipe library. "
@@ -445,18 +352,13 @@ class MiseAiService(BaseService):
             user_prompt=req.message,
         )
         if llm_reply:
-            return AiChatResponse(reply=llm_reply, tools_used=tools_used)
-
-        if matches:
-            listed = ", ".join(r.name for r in matches[:5] if r.name)
-            return AiChatResponse(reply=f"Matching recipes in your library: {listed}.", tools_used=tools_used)
+            return AiChatResponse(reply=llm_reply, tools_used=[])
 
         return AiChatResponse(
             reply=(
-                f"No AI provider API key is configured in Group Settings yet (watching: {req.context.view}). "
-                "Add an OpenAI / OpenRouter / Ollama provider in Group Settings → AI Providers for full LLM chat, "
-                "or try local commands like “Estimate nutrition & cost”, “What meats are on my shopping lists?”, "
-                "or “Add this to Groceries list”."
+                "No AI provider is configured for API mode. Either switch to an ACP agent "
+                "(Claude, Codex, or Antigravity) in Admin → Site Settings → Ask AI Provider, "
+                "or add an OpenAI-compatible API key in Group Settings → AI Providers."
             ),
-            tools_used=tools_used,
+            tools_used=[],
         )
