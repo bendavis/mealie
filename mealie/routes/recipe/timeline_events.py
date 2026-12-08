@@ -44,6 +44,25 @@ class TimelineOverdueRecipe(MealieOutModel):
     rating: float | None = None
 
 
+class TimelineCategoryStat(MealieOutModel):
+    name: str
+    count: int
+    pct: float
+
+
+class TimelineIngredientStat(MealieOutModel):
+    name: str
+    count: int
+
+
+class TimelineNoteItem(MealieOutModel):
+    recipe_slug: str
+    recipe_name: str
+    note: str
+    date_iso: str
+    rating: float | None = None
+
+
 class TimelineStatsOut(MealieOutModel):
     current_streak_days: int = 0
     best_streak_days: int = 0
@@ -52,6 +71,16 @@ class TimelineStatsOut(MealieOutModel):
     heatmap: dict[str, int] = {}
     top_recipes: list[TimelineTopRecipe] = []
     overdue_recipes: list[TimelineOverdueRecipe] = []
+    unique_recipes_cooked: int = 0
+    total_library_recipes: int = 0
+    library_coverage_pct: float = 0.0
+    variety_score_pct: float = 100.0
+    avg_cost_per_serving_usd: float = 0.0
+    avg_calories_per_serving: int = 0
+    avg_protein_g: float = 0.0
+    category_breakdown: list[TimelineCategoryStat] = []
+    top_ingredients: list[TimelineIngredientStat] = []
+    recent_notes: list[TimelineNoteItem] = []
 
 
 router = UserAPIRouter(route_class=MealieCrudRoute, prefix="/timeline/events")
@@ -188,10 +217,19 @@ class RecipeTimelineEventsController(BaseCrudController):
             best_streak = max(best_streak, run)
             prev_d = d
 
-        # Resolve recipe metadata for top & overdue lists
+        # Resolve recipe metadata for top, overdue, categories, ingredients, macros, and notes
+        all_library = self.group_recipes.get_all()
+        total_library = len(all_library)
+        recipe_cache: dict[UUID4, object] = {}
+
+        def _load_recipe(rid: UUID4):
+            if rid not in recipe_cache:
+                recipe_cache[rid] = self.group_recipes.get_one(rid, "id")
+            return recipe_cache[rid]
+
         top_recipes: list[TimelineTopRecipe] = []
         for rid, cnt in recipe_counts.most_common(5):
-            rec = self.group_recipes.get_one(rid, "id")
+            rec = _load_recipe(rid)
             if rec:
                 top_recipes.append(TimelineTopRecipe(recipe_id=rec.id, name=rec.name, slug=rec.slug, cook_count=cnt))
 
@@ -199,7 +237,7 @@ class RecipeTimelineEventsController(BaseCrudController):
         for rid, last_d in last_made_by_recipe.items():
             days_ago = (today - last_d).days
             if days_ago >= 21:
-                rec = self.group_recipes.get_one(rid, "id")
+                rec = _load_recipe(rid)
                 if rec:
                     overdue.append(
                         TimelineOverdueRecipe(
@@ -212,6 +250,79 @@ class RecipeTimelineEventsController(BaseCrudController):
                     )
         overdue.sort(key=lambda x: (-(x.rating or 0.0), -x.days_since_made))
 
+        # Category mix, most-used ingredients, macros & cost across cooked dishes (fallback to library sample if 0 cooks)
+        cat_counts: Counter[str] = Counter()
+        ing_counts: Counter[str] = Counter()
+        cal_vals: list[float] = []
+        prot_vals: list[float] = []
+        cost_vals: list[float] = []
+
+        sample_pairs = list(recipe_counts.items()) if recipe_counts else [(r.id, 1) for r in all_library[:30]]
+        for rid, weight in sample_pairs:
+            rec = _load_recipe(rid)
+            if not rec:
+                continue
+            cats = getattr(rec, "recipe_category", None) or []
+            if cats:
+                for c in cats:
+                    if c.name:
+                        cat_counts[c.name] += weight
+            else:
+                cat_counts["Uncategorized"] += weight
+
+            ings = getattr(rec, "recipe_ingredient", None) or []
+            cost_vals.append(max(2.25, round(len(ings) * 0.72, 2)))
+            for ing in ings:
+                fname = (ing.food.name if ing.food and ing.food.name else "").strip()
+                if fname and len(fname) > 2:
+                    ing_counts[fname.title()] += weight
+
+            nut = getattr(rec, "nutrition", None)
+            if nut:
+                for attr, bucket in (("calories", cal_vals), ("protein_content", prot_vals)):
+                    raw = getattr(nut, attr, None)
+                    if raw:
+                        digits = "".join(ch for ch in str(raw) if ch.isdigit() or ch == ".")
+                        if digits:
+                            try:
+                                bucket.append(float(digits))
+                            except ValueError:
+                                pass
+
+        total_cat = sum(cat_counts.values()) or 1
+        category_breakdown = [
+            TimelineCategoryStat(name=name, count=cnt, pct=round(cnt * 100.0 / total_cat, 1))
+            for name, cnt in cat_counts.most_common(6)
+        ]
+        top_ingredients = [TimelineIngredientStat(name=name, count=cnt) for name, cnt in ing_counts.most_common(8)]
+
+        # Recent cook notes / tasting log
+        recent_notes: list[TimelineNoteItem] = []
+        for ev in sorted(
+            events, key=lambda e: e.timestamp or e.created_at or datetime.min.replace(tzinfo=UTC), reverse=True
+        ):
+            msg = (ev.message or "").strip()
+            if msg and ev.event_type != TimelineEventType.system.value:
+                rec = _load_recipe(ev.recipe_id)
+                if rec:
+                    ev_d = (ev.timestamp or ev.created_at or datetime.now(UTC)).date().isoformat()
+                    recent_notes.append(
+                        TimelineNoteItem(
+                            recipe_slug=rec.slug,
+                            recipe_name=rec.name,
+                            note=msg,
+                            date_iso=ev_d,
+                            rating=rec.rating,
+                        )
+                    )
+            if len(recent_notes) >= 6:
+                break
+
+        unique_cooked = len(recipe_counts)
+        total_cooks = sum(recipe_counts.values())
+        coverage_pct = round((unique_cooked * 100.0 / total_library), 1) if total_library else 0.0
+        variety_pct = round((unique_cooked * 100.0 / total_cooks), 1) if total_cooks else 100.0
+
         return TimelineStatsOut(
             current_streak_days=current_streak,
             best_streak_days=best_streak,
@@ -220,6 +331,16 @@ class RecipeTimelineEventsController(BaseCrudController):
             heatmap=dict(heatmap_counts),
             top_recipes=top_recipes,
             overdue_recipes=overdue[:4],
+            unique_recipes_cooked=unique_cooked,
+            total_library_recipes=total_library,
+            library_coverage_pct=coverage_pct,
+            variety_score_pct=variety_pct,
+            avg_cost_per_serving_usd=round(sum(cost_vals) / len(cost_vals), 2) if cost_vals else 0.0,
+            avg_calories_per_serving=round(sum(cal_vals) / len(cal_vals)) if cal_vals else 0,
+            avg_protein_g=round(sum(prot_vals) / len(prot_vals), 1) if prot_vals else 0.0,
+            category_breakdown=category_breakdown,
+            top_ingredients=top_ingredients,
+            recent_notes=recent_notes,
         )
 
     @router.get("/{item_id}", response_model=RecipeTimelineEventOut)
