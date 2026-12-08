@@ -1,7 +1,9 @@
 <template>
   <v-navigation-drawer
     v-model="modelValue"
+    :rail="railCollapsed && $vuetify.display.mdAndUp"
     width="224"
+    rail-width="60"
     class="mise-sidebar d-flex flex-column d-print-none position-fixed"
     touchless
   >
@@ -42,7 +44,10 @@
 
     <!-- Primary Links -->
     <template v-if="topLink">
-      <div class="mise-nav-section-label">
+      <div
+        v-if="!railCollapsed"
+        class="mise-nav-section-label"
+      >
         Kitchen
       </div>
       <v-list v-model:selected="state.secondarySelected" nav density="compact" color="primary" class="px-2 pt-0">
@@ -90,7 +95,10 @@
 
     <!-- Secondary Links -->
     <template v-if="secondaryLinks.length > 0">
-      <div class="mise-nav-section-label mt-1">
+      <div
+        v-if="!railCollapsed"
+        class="mise-nav-section-label mt-1"
+      >
         Organize
       </div>
       <v-list v-model:selected="state.secondarySelected" nav density="compact" exact class="px-2 pt-0">
@@ -160,6 +168,19 @@
           <v-list density="comfortable" color="primary">
             <v-list-item :prepend-icon="$globals.icons.translate" :title="$t('sidebar.language')" @click="state.languageDialog=true" />
             <v-list-item :prepend-icon="$vuetify.theme.current.dark ? $globals.icons.weatherSunny : $globals.icons.weatherNight" :title="$vuetify.theme.current.dark ? $t('settings.theme.light-mode') : $t('settings.theme.dark-mode')" @click="toggleDark" />
+            <v-list-item
+              v-for="(meta, key) in MISE_ACCENTS"
+              :key="key"
+              :title="`Accent: ${meta.label}`"
+              :active="accent === key"
+              @click="setAccent(key)"
+            >
+              <template #prepend>
+                <span
+                  :style="{ width: '12px', height: '12px', borderRadius: '50%', background: meta.light, display: 'inline-block', marginRight: '12px' }"
+                />
+              </template>
+            </v-list-item>
             <v-divider v-if="loggedIn" class="my-2" />
             <v-list-item v-if="loggedIn" :prepend-icon="$globals.icons.cog" :title="$t('profile.user-settings')" to="/user/profile" />
             <v-list-item v-if="canOrganize" :prepend-icon="$globals.icons.manageData" :title="$t('data-pages.data-management')" to="/group/data" />
@@ -167,6 +188,12 @@
             <v-list-item v-if="isAdmin" :prepend-icon="$globals.icons.wrench" :title="$t('settings.admin-settings')" to="/admin/site-settings" />
           </v-list>
         </v-menu>
+        <v-list-item
+          class="d-none d-md-flex"
+          :prepend-icon="railCollapsed ? 'mdi-arrow-expand-right' : 'mdi-arrow-collapse-left'"
+          :title="railCollapsed ? 'Expand Rail' : 'Collapse Rail'"
+          @click="toggleRailCollapsed"
+        />
       </v-list>
     </template>
   </v-navigation-drawer>
@@ -179,6 +206,7 @@ import type { SidebarLinks } from "~/types/application-types";
 import AnnouncementDialog from "~/components/Domain/Announcement/AnnouncementDialog.vue";
 import UserAvatar from "~/components/Domain/User/UserAvatar.vue";
 import { useToggleDarkMode } from "~/composables/use-utils";
+import { MISE_ACCENTS, useMisePreferences } from "~/composables/use-mise-preferences";
 import { useAnnouncements } from "~/composables/use-announcements";
 
 const props = defineProps({
@@ -215,6 +243,7 @@ const userFavoritesActive = computed(() => !!userFavoritesLink.value
 const userProfileLink = computed(() => auth.user.value ? "/user/profile" : undefined);
 
 const toggleDark = useToggleDarkMode();
+const { accent, setAccent, railCollapsed, toggleRailCollapsed } = useMisePreferences();
 
 const showAnnouncementsDialog = ref(false);
 const { announcementsEnabled, newAnnouncements } = useAnnouncements();
