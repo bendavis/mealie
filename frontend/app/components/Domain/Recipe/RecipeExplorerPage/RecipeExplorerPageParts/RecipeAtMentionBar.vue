@@ -8,7 +8,7 @@
           color="primary"
           class="flex-shrink-0"
         >
-          mdi-sparkles
+          {{ $miseIcons.sparkles }}
         </v-icon>
 
         <!-- Pinned @-mention tokens -->
@@ -91,6 +91,8 @@
 </template>
 
 <script setup lang="ts">
+import { MISE_ICONS } from "~/plugins/mise-icons";
+
 export type MiseRecipeViewMode = "cards" | "table" | "swipe";
 export type MiseQuickFilter = "want-to-try" | "under30" | "top-rated" | null;
 
@@ -204,9 +206,9 @@ const quickPills = computed(() => [
 ]);
 
 const viewModes = [
-  { id: "cards" as const, label: "Cards", icon: "mdi-view-grid-outline" },
-  { id: "table" as const, label: "Table", icon: "mdi-table" },
-  { id: "swipe" as const, label: "Swipe", icon: "mdi-cards-outline" },
+  { id: "cards" as const, label: "Cards", icon: MISE_ICONS.viewGridOutline },
+  { id: "table" as const, label: "Table", icon: MISE_ICONS.table },
+  { id: "swipe" as const, label: "Swipe", icon: MISE_ICONS.cardsOutline },
 ];
 </script>
 

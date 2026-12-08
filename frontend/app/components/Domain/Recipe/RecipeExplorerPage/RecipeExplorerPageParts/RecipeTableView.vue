@@ -154,7 +154,7 @@
                 @click="$emit('toggle-want-to-try', recipe)"
               >
                 <v-icon size="16">
-                  {{ wantToTryIds.has(recipe.id || "") ? "mdi-bookmark" : "mdi-bookmark-outline" }}
+                  {{ wantToTryIds.has(recipe.id || "") ? $miseIcons.bookmark : $miseIcons.bookmarkOutline }}
                 </v-icon>
               </v-btn>
             </td>
@@ -211,7 +211,7 @@
           @click.stop="$emit('toggle-want-to-try', recipe)"
         >
           <v-icon size="18">
-            {{ wantToTryIds.has(recipe.id || "") ? "mdi-bookmark" : "mdi-bookmark-outline" }}
+            {{ wantToTryIds.has(recipe.id || "") ? $miseIcons.bookmark : $miseIcons.bookmarkOutline }}
           </v-icon>
         </v-btn>
       </div>

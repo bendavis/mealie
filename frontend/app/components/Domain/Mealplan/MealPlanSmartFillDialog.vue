@@ -8,7 +8,7 @@
       <v-card-title class="d-flex align-center justify-space-between">
         <div class="d-flex align-center ga-2">
           <v-icon color="primary">
-            mdi-sparkles
+            {{ $miseIcons.sparkles }}
           </v-icon>
           <span>Smart Fill Meal Plan</span>
         </div>
@@ -18,7 +18,7 @@
           variant="text"
           @click="$emit('update:modelValue', false)"
         >
-          <v-icon>mdi-close</v-icon>
+          <v-icon>{{ $miseIcons.close }}</v-icon>
         </v-btn>
       </v-card-title>
 

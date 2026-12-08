@@ -71,7 +71,7 @@
         size="small"
         variant="tonal"
         color="primary"
-        prepend-icon="mdi-sparkles"
+        :prepend-icon="$miseIcons.sparkles"
         @click="smartFillDialog = true"
       >
         Smart Fill
@@ -79,7 +79,7 @@
       <v-btn
         size="small"
         variant="outlined"
-        prepend-icon="mdi-graph-outline"
+        :prepend-icon="$miseIcons.graphOutline"
         to="/shopping-lists"
       >
         Flow Map

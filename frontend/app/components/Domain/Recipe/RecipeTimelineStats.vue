@@ -136,7 +136,7 @@ const stats = ref<TimelineStats | null>(null);
 const plannedIds = ref<Set<string>>(new Set());
 
 async function planTonight(recipeId: string) {
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   try {
     await $fetch("/api/households/mealplans", {
       method: "POST",
@@ -168,7 +168,7 @@ const heatmapCells = computed(() => {
 });
 
 async function loadStats() {
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   try {
     stats.value = await $fetch<TimelineStats>("/api/recipes/timeline/events/stats", {
       headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,

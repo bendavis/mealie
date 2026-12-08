@@ -31,7 +31,7 @@
           @click="consolidatedMode = !consolidatedMode"
         >
           <v-icon size="14">
-            mdi-sparkles
+            {{ $miseIcons.sparkles }}
           </v-icon>
           Consolidated: {{ consolidatedMode ? "ON" : "OFF" }}
         </button>
@@ -42,7 +42,7 @@
           @click="storeMode = !storeMode"
         >
           <v-icon size="14">
-            mdi-cart-outline
+            {{ $miseIcons.cartOutline }}
           </v-icon>
           Store Mode
         </button>
@@ -339,7 +339,7 @@ const flowItems = computed<FlowSupplyItem[]>(() =>
 );
 
 async function fetchAllItems() {
-  if (!auth.isLoggedIn.value || !props.lists.length) return;
+  if (!auth.loggedIn.value || !props.lists.length) return;
   loading.value = true;
   const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
   const today = new Date();

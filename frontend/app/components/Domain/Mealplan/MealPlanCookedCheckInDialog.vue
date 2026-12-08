@@ -8,7 +8,7 @@
       <v-card-title class="d-flex align-center justify-space-between px-5 pt-4">
         <div class="d-flex align-center ga-2">
           <v-icon color="success">
-            mdi-check-circle-outline
+            {{ $miseIcons.checkCircleOutline }}
           </v-icon>
           <span class="font-weight-bold">Quick Cook Check-In</span>
         </div>
@@ -18,7 +18,7 @@
           variant="text"
           @click="$emit('update:modelValue', false)"
         >
-          <v-icon>mdi-close</v-icon>
+          <v-icon>{{ $miseIcons.close }}</v-icon>
         </v-btn>
       </v-card-title>
 
@@ -41,7 +41,7 @@
               :color="rating >= star ? 'primary' : undefined"
               @click="rating = star"
             >
-              <v-icon>{{ rating >= star ? "mdi-star" : "mdi-star-outline" }}</v-icon>
+              <v-icon>{{ rating >= star ? $miseIcons.star : $miseIcons.starOutline }}</v-icon>
             </v-btn>
           </div>
         </div>

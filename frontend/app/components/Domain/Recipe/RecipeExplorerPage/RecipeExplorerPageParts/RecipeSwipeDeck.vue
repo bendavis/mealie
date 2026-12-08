@@ -91,13 +91,13 @@
             @click="undo"
           >
             <v-icon size="18">
-              mdi-undo
+              {{ $miseIcons.undo }}
             </v-icon>
           </v-btn>
           <v-btn
             variant="outlined"
             rounded="pill"
-            prepend-icon="mdi-close"
+            :prepend-icon="$miseIcons.close"
             @click="pass"
           >
             Pass
@@ -105,7 +105,7 @@
           <v-btn
             variant="tonal"
             rounded="pill"
-            prepend-icon="mdi-calendar-plus"
+            :prepend-icon="$miseIcons.calendarPlus"
             @click="scheduleTonight"
           >
             Tonight
@@ -114,7 +114,7 @@
             color="primary"
             variant="flat"
             rounded="pill"
-            prepend-icon="mdi-bookmark-plus"
+            :prepend-icon="$miseIcons.bookmarkPlus"
             @click="wantToTry"
           >
             Want to Try
@@ -132,7 +132,7 @@
         color="primary"
         class="mb-2"
       >
-        mdi-check-circle-outline
+        {{ $miseIcons.checkCircleOutline }}
       </v-icon>
       <div class="text-subtitle-1 font-weight-semibold">
         You've reviewed all {{ recipes.length }} recipes in this filter
@@ -226,7 +226,7 @@ function wantToTry() {
 
 async function scheduleTonight() {
   const recipe = currentRecipe.value;
-  if (!recipe?.id || !auth.isLoggedIn.value) return;
+  if (!recipe?.id || !auth.loggedIn.value) return;
   try {
     const todayIso = new Date().toISOString().slice(0, 10);
     await $fetch("/api/households/mealplans", {

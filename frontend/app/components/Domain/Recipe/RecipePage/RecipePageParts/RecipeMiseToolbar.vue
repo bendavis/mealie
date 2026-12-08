@@ -45,7 +45,7 @@
         color="primary"
         variant="flat"
         size="small"
-        prepend-icon="mdi-chef-hat"
+        :prepend-icon="$miseIcons.chefHat"
         @click="$emit('start-cooking')"
       >
         Start Cooking
@@ -54,7 +54,7 @@
         :variant="wantToTry ? 'tonal' : 'outlined'"
         :color="wantToTry ? 'primary' : undefined"
         size="small"
-        :prepend-icon="wantToTry ? 'mdi-bookmark' : 'mdi-bookmark-outline'"
+        :prepend-icon="wantToTry ? $miseIcons.bookmark : $miseIcons.bookmarkOutline"
         @click="toggleWantToTry"
       >
         Want to Try
@@ -62,7 +62,7 @@
       <v-btn
         variant="outlined"
         size="small"
-        prepend-icon="mdi-sparkles"
+        :prepend-icon="$miseIcons.sparkles"
         @click="$emit('open-ai-studio')"
       >
         Edit with AI
@@ -77,7 +77,7 @@
         size="14"
         color="primary"
       >
-        mdi-information-outline
+        {{ $miseIcons.infoOutline }}
       </v-icon>
       <span>{{ batchTip }}</span>
     </div>
@@ -127,7 +127,7 @@ function setPeople(count: number) {
 }
 
 async function toggleWantToTry() {
-  if (!props.recipe.slug || !auth.isLoggedIn.value) return;
+  if (!props.recipe.slug || !auth.loggedIn.value) return;
   const next = !wantToTry.value;
   wantToTry.value = next;
   try {

@@ -11,7 +11,7 @@
           size="18"
           class="mise-cmd__icon"
         >
-          mdi-magnify
+          {{ $miseIcons.magnify }}
         </v-icon>
         <input
           ref="inputRef"
@@ -45,7 +45,7 @@
             @click="runItem(allItems[idx]!)"
           >
             <v-icon size="16">
-              mdi-silverware-fork-knife
+              {{ $miseIcons.forkKnife }}
             </v-icon>
             <span class="text-truncate">{{ item.title }}</span>
             <span class="mise-cmd__hint">{{ item.hint }}</span>
@@ -95,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import { MISE_ICONS } from "~/plugins/mise-icons";
 import { useMisePreferences } from "~/composables/use-mise-preferences";
 import { useToggleDarkMode } from "~/composables/use-utils";
 
@@ -139,63 +140,63 @@ const baseActions = computed<CmdItem[]>(() => [
     id: "go-home",
     title: "Home & Recipes",
     hint: "Page",
-    icon: "mdi-home-outline",
+    icon: MISE_ICONS.homeOutline,
     action: () => router.push(`/g/${props.groupSlug}`),
   },
   {
     id: "go-planner",
     title: "Meal Planner",
     hint: "Page",
-    icon: "mdi-calendar-month-outline",
+    icon: MISE_ICONS.calendarMonthOutline,
     action: () => router.push("/household/mealplan/planner"),
   },
   {
     id: "go-lists",
     title: "Shopping Lists & Flow Map",
     hint: "Page",
-    icon: "mdi-cart-outline",
+    icon: MISE_ICONS.cartOutline,
     action: () => router.push("/shopping-lists"),
   },
   {
     id: "go-pantry",
     title: "3-State Pantry",
     hint: "Page",
-    icon: "mdi-fridge-outline",
+    icon: MISE_ICONS.fridgeOutline,
     action: () => router.push("/household/pantry"),
   },
   {
     id: "go-timeline",
     title: "Cooking Timeline & Stats",
     hint: "Page",
-    icon: "mdi-chart-timeline-variant",
+    icon: MISE_ICONS.timelineVariant,
     action: () => router.push(`/g/${props.groupSlug}/recipes/timeline`),
   },
   {
     id: "act-import",
     title: "Import or Create Recipe",
     hint: "Action",
-    icon: "mdi-plus-circle-outline",
+    icon: MISE_ICONS.plusCircleOutline,
     action: () => emit("open-import"),
   },
   {
     id: "act-ai",
     title: "Ask Kitchen Assistant",
     hint: "⌘J",
-    icon: "mdi-sparkles",
+    icon: MISE_ICONS.sparkles,
     action: () => emit("open-ai"),
   },
   {
     id: "act-theme",
     title: "Toggle Light / Dark Theme",
     hint: "Theme",
-    icon: "mdi-theme-light-dark",
+    icon: MISE_ICONS.themeLightDark,
     action: () => toggleDark(),
   },
   {
     id: "act-accent",
     title: "Cycle Accent Color (Persimmon / Cobalt / Emerald)",
     hint: accent.value,
-    icon: "mdi-palette-outline",
+    icon: MISE_ICONS.paletteOutline,
     action: () => {
       const order = ["persimmon", "cobalt", "emerald"] as const;
       const next = order[(order.indexOf(accent.value) + 1) % order.length]!;
@@ -209,7 +210,7 @@ const recipeHits = computed<CmdItem[]>(() =>
     id: r.id,
     title: r.name,
     hint: r.totalTime || "Recipe",
-    icon: "mdi-silverware-fork-knife",
+    icon: MISE_ICONS.forkKnife,
     action: () => router.push(`/g/${props.groupSlug}/r/${r.slug}`),
   })),
 );
