@@ -10,14 +10,19 @@
           :to="`/g/${groupSlug}/recipes/timeline`"
           class="mise-stat-pill mise-stat-pill--link"
         >
-          Cooked: <strong>{{ stats?.mealsCookedYtd ?? 0 }}</strong> · {{ stats?.currentStreakDays ?? 0 }}d streak
+          Cooked: <strong>{{ stats?.mealsCookedYtd ?? 0 }}</strong> ↗
         </NuxtLink>
-        <span class="mise-stat-pill">Want to Try: <strong>{{ wantToTryCount }}</strong></span>
+        <NuxtLink
+          to="/household/mealplan/planner"
+          class="mise-stat-pill mise-stat-pill--link"
+        >
+          Want to Try: <strong>{{ wantToTryCount }}</strong> ↗
+        </NuxtLink>
         <NuxtLink
           to="/household/pantry"
           class="mise-stat-pill mise-stat-pill--link"
         >
-          Low Pantry: <strong>{{ lowPantryCount }}</strong>
+          Low Pantry: <strong>{{ lowPantryCount }}</strong> ↗
         </NuxtLink>
       </div>
     </div>
