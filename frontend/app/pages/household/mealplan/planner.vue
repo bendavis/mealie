@@ -255,7 +255,10 @@ watch(selection, (current) => {
   const query = current.view === "days"
     ? { start: format(current.range.start, "yyyy-MM-dd"), end: format(current.range.end, "yyyy-MM-dd") }
     : { view: current.view, date: format(current.range.start, "yyyy-MM-dd") };
-  router.replace({ path: route.path, query });
+  const targetPath = route.path.replace(/\/$/, "") === "/household/mealplan/planner"
+    ? "/household/mealplan/planner/view"
+    : route.path;
+  router.replace({ path: targetPath, query });
 }, { immediate: true });
 
 function select(next: PlannerSelection) {
