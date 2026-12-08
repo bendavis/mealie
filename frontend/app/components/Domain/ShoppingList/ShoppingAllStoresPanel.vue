@@ -352,7 +352,7 @@ async function fetchAllItems() {
   const endIso = end.toISOString().slice(0, 10);
 
   try {
-    const [itemsRes, planRes] = await Promise.allSettled([
+    const [itemsRes, planRes, recipesRes] = await Promise.allSettled([
       $fetch<{ items: RawShoppingItem[] }>("/api/households/shopping/items", {
         params: { perPage: 250 },
         headers,
@@ -361,13 +361,24 @@ async function fetchAllItems() {
         params: { start_date: startIso, end_date: endIso, perPage: 100 },
         headers,
       }),
+      $fetch<{ items: Array<{ id: string; name: string; slug: string }> }>("/api/recipes", {
+        params: { perPage: 600 },
+        headers,
+      }),
     ]);
 
     if (itemsRes.status === "fulfilled") {
       allItems.value = itemsRes.value.items || [];
     }
+    const map: Record<string, { name: string; slug: string; latestDate?: string }> = {};
+    if (recipesRes.status === "fulfilled") {
+      for (const rec of recipesRes.value.items || []) {
+        if (rec.id && rec.name) {
+          map[rec.id] = { name: rec.name, slug: rec.slug };
+        }
+      }
+    }
     if (planRes.status === "fulfilled") {
-      const map: Record<string, { name: string; slug: string; latestDate?: string }> = {};
       for (const entry of planRes.value.items || []) {
         if (entry.recipe?.id) {
           const prev = map[entry.recipe.id];
@@ -375,8 +386,8 @@ async function fetchAllItems() {
           map[entry.recipe.id] = { name: entry.recipe.name, slug: entry.recipe.slug, latestDate };
         }
       }
-      recipeInfoById.value = map;
     }
+    recipeInfoById.value = map;
   }
   finally {
     loading.value = false;
