@@ -2,6 +2,7 @@
 from .mealplan_ical import MealPlanICalTokenOut
 from .new_meal import (
     PlanEntryCreate,
+    PlanEntryMarkCooked,
     PlanEntryOut,
     PlanEntryPagination,
     PlanEntryReorderUpdate,
@@ -14,6 +15,7 @@ from .plan_rules import PlanRulesCreate, PlanRulesDay, PlanRulesOut, PlanRulesPa
 
 __all__ = [
     "PlanEntryCreate",
+    "PlanEntryMarkCooked",
     "PlanEntryOut",
     "PlanEntryPagination",
     "PlanEntryReorderUpdate",

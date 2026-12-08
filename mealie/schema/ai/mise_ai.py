@@ -18,6 +18,7 @@ class AskAiProvider(StrEnum):
 class McpSettingRequest(BaseModel):
     enabled: bool | None = None
     ask_ai_provider: AskAiProvider | None = None
+    acp_owner_only: bool | None = None
 
 
 class McpSettingResponse(BaseModel):
@@ -25,6 +26,8 @@ class McpSettingResponse(BaseModel):
     url: str | None
     configuration_error: str | None
     ask_ai_provider: AskAiProvider
+    acp_owner_only: bool
+    acp_scope_configured: bool
     acp_status: Literal["disabled", "starting", "running", "restarting", "unavailable"]
     acp_configuration_error: str | None
 

@@ -865,6 +865,10 @@
   "settings": {
     "ask-ai": {
       "provider": "Ask AI Provider",
+      "owner-only": "Limit ACP to the Account Owner",
+      "owner-only-hint": "When off, the account owner's household can use the same ACP account.",
+      "scope-setup": "Save ACP access to link this account to your Mealie user and household.",
+      "scope-save": "Save ACP Access",
       "api": "API",
       "login-help": "Run the agent’s sign-in command on the Docker host, then restart the agent.",
       "agent-status": "Agent status: {0}",

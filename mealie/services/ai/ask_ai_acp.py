@@ -20,7 +20,7 @@ from mealie.core.config import PRODUCTION, get_app_dirs, get_app_settings
 from mealie.db.db_setup import session_context
 from mealie.db.models.server.mcp import AskAiConversation
 from mealie.db.models.users.users import User
-from mealie.mcp.oauth import SCOPES, ask_ai_provider
+from mealie.mcp.oauth import SCOPES, ask_ai_provider, ask_ai_provider_for_user
 from mealie.schema.ai.mise_ai import (
     AiChatMessage,
     AiChatPermission,
@@ -284,7 +284,7 @@ class AskAiAcp:
         if turn is None:
             return None
         with session_context() as db:
-            if provider != ask_ai_provider(db):
+            if provider != ask_ai_provider_for_user(db, owner.user_id, owner.household_id):
                 return None
             user = db.get(User, owner.user_id)
             if (

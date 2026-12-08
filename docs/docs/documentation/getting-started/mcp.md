@@ -33,20 +33,27 @@ Allow OAuth discovery and `/oauth` requests through your reverse proxy, as well 
 
 ## Use Ask AI with ACP
 
-In **Site Settings → MCP**, choose **API** or an ACP agent for **Ask AI Provider**.
 The Docker image includes Claude, Codex, and Google Antigravity.
 API is the default and uses the group's existing AI provider configuration.
 
-Sign in from the container terminal with the provider's native sign-in.
-Replace `codex` with `claude` or `agy` for the other agents.
+In **Site Settings → MCP**, choose an ACP agent for **Ask AI Provider**.
+The administrator who first enables ACP becomes its Mealie account owner. Mealie records that administrator's household.
+Select **Limit ACP to the Account Owner** to give ACP access to the owner alone.
+Clear the checkbox to give ACP access to the owner's household. Other users use API mode.
+If you enabled ACP before this setting was available, select **Save ACP Access** as the Mealie account owner.
+Choose the access setting that fits your provider account's terms.
+
+The owner signs in from the container terminal with the provider's native sign-in.
+Use `codex` for Codex device sign-in or `agy` for Antigravity sign-in.
+Use `claude` for Claude Console sign-in and API billing. See [Anthropic's commercial terms and authentication requirements](https://code.claude.com/docs/en/legal-and-compliance).
 
 ```bash
 docker compose exec --user root mealie mealie-acp-login codex
 ```
 
-The login command runs the provider as a dedicated container user.
-Only that user and the container administrator can read the provider credentials.
-The site uses that provider account for ACP requests from all Mealie users.
+The login command hands control of the terminal to the provider process.
+The provider manages its credentials in a private directory.
+Mealie's web application has no access to that directory.
 Choose **Restart Agent** after sign-in so the agent can load the new credentials.
 
 Ask AI connects to Mealie's private MCP listener when it creates or resumes a conversation.
@@ -62,7 +69,7 @@ The provider's retention settings govern its own conversation records.
 
 ACP requires one Mealie worker and the image's default Docker entrypoint.
 Mount a persistent volume at `/var/lib/mealie-acp` for provider credentials and history.
-Keep that volume separate from Mealie's application data.
+Keep the ACP volume outside `/app` and separate from Mealie's application data.
 The entrypoint restricts both data directories to their respective container users.
 Set `ACP_HOME` to use a different directory for the agent volume.
 

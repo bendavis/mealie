@@ -145,25 +145,227 @@
             :value="provider.value"
           />
         </v-radio-group>
+        <v-checkbox
+          :model-value="mcpSettings.acp_owner_only"
+          :label="$t('settings.ask-ai.owner-only')"
+          :hint="$t('settings.ask-ai.owner-only-hint')"
+          :disabled="mcpSaving || !mcpLoaded"
+          density="compact"
+          persistent-hint
+          @update:model-value="saveAcpOwnerOnly"
+        />
         <template v-if="mcpSettings.ask_ai_provider !== 'api'">
+          <v-alert v-if="!mcpSettings.acp_scope_configured" type="info" class="mb-3">
+            {{ $t('settings.ask-ai.scope-setup') }}
+            <v-btn
+              :disabled="mcpSaving"
+              class="mt-2"
+              variant="tonal"
+              @click="saveAcpOwnerOnly(mcpSettings.acp_owner_only)"
+            >
+              {{ $t('settings.ask-ai.scope-save') }}
+            </v-btn>
+          </v-alert>
           <v-alert v-if="mcpSettings.acp_configuration_error" type="warning" class="mb-3">
             {{ mcpSettings.acp_configuration_error }}
           </v-alert>
           <p class="mb-2">
             {{ $t('settings.ask-ai.agent-status', [$t(`settings.ask-ai.status.${mcpSettings.acp_status}`)]) }}
           </p>
-          <p class="text-body-2 mb-2">
+          <div class="d-flex align-center flex-wrap ga-2 mb-3">
+            <v-btn
+              color="primary"
+              variant="flat"
+              :loading="acpLoginLoading"
+              :disabled="mcpSaving || acpLogin.status === 'running'"
+              @click="startAcpLogin"
+            >
+              Sign In to {{ activeProviderLabel }}
+            </v-btn>
+            <v-btn :loading="mcpSaving" variant="tonal" @click="restartAskAi">
+              {{ $t('settings.ask-ai.restart') }}
+            </v-btn>
+          </div>
+
+          <!-- In-Site ACP Login Flow -->
+          <v-card
+            v-if="acpLogin.status !== 'idle'"
+            variant="outlined"
+            class="pa-4 mb-3"
+          >
+            <div class="d-flex align-center justify-space-between ga-2 mb-2">
+              <span class="text-subtitle-2 font-weight-bold">
+                {{ acpLogin.status === "succeeded" ? "Signed In!" : acpLogin.status === "failed" ? "Sign-In Failed" : `Signing in to ${activeProviderLabel}...` }}
+              </span>
+              <v-btn
+                v-if="acpLogin.status === 'running'"
+                size="x-small"
+                variant="text"
+                @click="cancelAcpLogin"
+              >
+                Cancel
+              </v-btn>
+            </div>
+
+            <v-alert
+              v-if="acpLogin.status === 'succeeded'"
+              type="success"
+              variant="tonal"
+              density="compact"
+              class="mb-2"
+            >
+              Authentication succeeded and the ACP agent has been restarted. You can open Kitchen Assistant now.
+            </v-alert>
+
+            <v-alert
+              v-else-if="acpLogin.status === 'failed'"
+              type="error"
+              variant="tonal"
+              density="compact"
+              class="mb-2"
+            >
+              {{ acpLogin.error || "Sign-in did not complete." }}
+            </v-alert>
+
+            <template v-if="acpLogin.status === 'running'">
+              <div
+                v-if="acpLogin.url"
+                class="mb-3"
+              >
+                <div class="text-caption text-medium-emphasis mb-1">
+                  1. Open the sign-in page in a new tab:
+                </div>
+                <v-btn
+                  :href="acpLogin.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  color="primary"
+                  variant="tonal"
+                  size="small"
+                >
+                  Open Sign-In Page ↗
+                </v-btn>
+              </div>
+              <div
+                v-else
+                class="text-body-2 text-medium-emphasis mb-2"
+              >
+                Starting sign-in session…
+              </div>
+
+              <div
+                v-if="acpLogin.device_code"
+                class="mb-3"
+              >
+                <div class="text-caption text-medium-emphasis mb-1">
+                  2. Enter this one-time code on the sign-in page:
+                </div>
+                <div class="d-flex align-center ga-2">
+                  <code class="text-h6 font-weight-bold px-3 py-1 rounded border">{{ acpLogin.device_code }}</code>
+                  <v-btn
+                    size="x-small"
+                    variant="outlined"
+                    @click="copyDeviceCode"
+                  >
+                    {{ deviceCodeCopied ? "Copied ✓" : "Copy" }}
+                  </v-btn>
+                </div>
+              </div>
+
+              <div
+                v-if="acpLogin.needs_code && acpLogin.url"
+                class="mt-3"
+              >
+                <div class="text-caption text-medium-emphasis mb-1">
+                  2. After signing in, paste the authorization code (or callback URL) here:
+                </div>
+                <div class="d-flex align-center ga-2">
+                  <v-text-field
+                    v-model="acpLoginCodeInput"
+                    placeholder="Paste authorization code or callback URL…"
+                    variant="outlined"
+                    density="compact"
+                    hide-details
+                    @keydown.enter.prevent="submitAcpLoginCode"
+                  />
+                  <v-btn
+                    color="primary"
+                    variant="flat"
+                    :loading="acpCodeSubmitting"
+                    :disabled="!acpLoginCodeInput.trim()"
+                    @click="submitAcpLoginCode"
+                  >
+                    Submit
+                  </v-btn>
+                </div>
+              </div>
+            </template>
+
+            <details
+              v-if="acpLogin.output"
+              class="mt-3"
+            >
+              <summary class="text-caption text-medium-emphasis cursor-pointer">
+                CLI Output
+              </summary>
+              <pre class="text-caption mt-2 pa-2 rounded bg-surface-variant overflow-x-auto" style="white-space: pre-wrap;">{{ acpLogin.output }}</pre>
+            </details>
+          </v-card>
+
+          <p class="text-caption text-medium-emphasis mb-0">
             {{ $t('settings.ask-ai.login-help') }}
             <code class="text-wrap">docker compose exec --user root mealie mealie-acp-login {{ mcpSettings.ask_ai_provider }}</code>
           </p>
-          <v-btn :loading="mcpSaving" variant="tonal" @click="restartAskAi">
-            {{ $t('settings.ask-ai.restart') }}
+        </template>
+        <template v-else>
+          <p class="text-body-2 mb-2">
+            API mode uses your group's configured AI Provider (OpenAI, OpenRouter, Ollama, or any OpenAI-compatible endpoint).
+          </p>
+          <v-btn
+            variant="tonal"
+            color="primary"
+            to="/group"
+          >
+            Configure API Providers in Group Settings →
           </v-btn>
         </template>
         <v-alert v-if="mcpError" type="error" class="mt-3">
           {{ mcpError }}
         </v-alert>
       </v-card>
+    </section>
+
+    <!-- AI Providers (OpenAI / OpenRouter / Ollama) & Jev API Keys -->
+    <section
+      v-if="group?.aiProviderSettings"
+      class="mt-6"
+    >
+      <BaseCardSectionTitle
+        class="pt-2"
+        :icon="$miseIcons.sparkles"
+        :title="$t('group.ai-provider-settings.ai-provider-settings')"
+      />
+      <v-card variant="outlined" class="pa-4 mb-4">
+        <v-form ref="refSiteAISettingsForm" @submit.prevent="handleSiteAISettingsSubmit">
+          <GroupAIProviderSettingsEditor
+            v-model="group.aiProviderSettings"
+            hide-header
+            @create="handleCreateProvider"
+            @update="handleUpdateProvider"
+            @delete="handleDeleteProvider"
+          />
+          <div class="d-flex pt-2">
+            <BaseButton type="submit" edit class="ml-auto">
+              {{ $t("general.update") }}
+            </BaseButton>
+          </div>
+        </v-form>
+      </v-card>
+
+      <GroupJevSettings
+        :configured="group.aiProviderSettings?.jevConfigured ?? false"
+        @saved="groupActions.refresh"
+      />
     </section>
 
     <!-- Email -->
@@ -324,9 +526,16 @@
 <script setup lang="ts">
 import { useIntervalFn } from "@vueuse/core";
 import type { AskAiProvider, McpSettingRequest, McpSettingResponse } from "~/lib/api/types/ai";
+import type { AIProviderCreate, AIProviderUpdate } from "~/lib/api/types/group";
+import type { VForm } from "~/types/auto-forms";
 import { useAdminApi, useUserApi } from "~/composables/api";
+import { useGroupSelf } from "~/composables/use-groups";
+import { useAIProviders } from "~/composables/use-ai-providers";
+import { alert } from "~/composables/use-toast";
 import { validators } from "~/composables/use-validators";
 import { useAsyncKey } from "~/composables/use-utils";
+import GroupAIProviderSettingsEditor from "~/components/Domain/Group/GroupAIProviderSettingsEditor.vue";
+import GroupJevSettings from "~/components/Domain/Group/GroupJevSettings.vue";
 import StatsCards from "~/components/global/StatsCards.vue";
 import type { AppStatistics, CheckAppConfig } from "~/lib/api/types/admin";
 import AppLoader from "~/components/global/AppLoader.vue";
@@ -353,10 +562,60 @@ definePageMeta({
 // even though it's defined above in the page meta.
 onMounted(() => {
   setPageLayout("admin");
+  groupActions.refresh();
 });
 
 const { $globals, $axios } = useNuxtApp();
 const i18n = useI18n();
+const { group, actions: groupActions } = useGroupSelf();
+const { createOne: createAIProvider, updateOne: updateAIProvider, deleteOne: deleteAIProvider } = useAIProviders();
+const refSiteAISettingsForm = ref<VForm | null>(null);
+
+async function handleSiteAISettingsSubmit() {
+  if (!refSiteAISettingsForm.value?.validate() || !group.value?.aiProviderSettings) {
+    return;
+  }
+  const data = await groupActions.updateAIProviderSettings();
+  if (data) {
+    alert.success(i18n.t("settings.settings-updated"));
+  }
+  else {
+    alert.error(i18n.t("settings.settings-update-failed"));
+  }
+}
+
+async function handleCreateProvider(data: AIProviderCreate) {
+  const result = await createAIProvider(data);
+  if (result.data) {
+    await groupActions.refresh();
+    alert.success(i18n.t("group.ai-provider-settings.provider-created"));
+  }
+  else {
+    alert.error(i18n.t("group.ai-provider-settings.provider-create-failed"));
+  }
+}
+
+async function handleUpdateProvider(id: string, data: AIProviderUpdate) {
+  const result = await updateAIProvider(id, data);
+  if (result.data) {
+    await groupActions.refresh();
+    alert.success(i18n.t("group.ai-provider-settings.provider-updated"));
+  }
+  else {
+    alert.error(i18n.t("group.ai-provider-settings.provider-update-failed"));
+  }
+}
+
+async function handleDeleteProvider(id: string) {
+  const result = await deleteAIProvider(id);
+  if (result.data) {
+    await groupActions.refresh();
+    alert.success(i18n.t("group.ai-provider-settings.provider-deleted"));
+  }
+  else {
+    alert.error(i18n.t("group.ai-provider-settings.provider-delete-failed"));
+  }
+}
 
 const state = reactive({
   loading: false,
@@ -407,6 +666,8 @@ const mcpSettings = ref<McpSettingResponse>({
   url: null,
   configuration_error: null,
   ask_ai_provider: "api",
+  acp_owner_only: false,
+  acp_scope_configured: false,
   acp_status: "disabled",
   acp_configuration_error: null,
 });
@@ -435,6 +696,10 @@ async function saveMcp(enabled: boolean | null) {
 
 async function saveAskAi(askAiProvider: AskAiProvider) {
   await saveMcpSettings({ ask_ai_provider: askAiProvider });
+}
+
+async function saveAcpOwnerOnly(ownerOnly: boolean | null) {
+  if (ownerOnly !== null) await saveMcpSettings({ acp_owner_only: ownerOnly });
 }
 
 async function saveMcpSettings(update: McpSettingRequest) {
@@ -470,9 +735,115 @@ async function restartAskAi() {
   }
 }
 
+interface AcpLoginStatus {
+  provider: string | null;
+  status: "idle" | "running" | "succeeded" | "failed";
+  url: string | null;
+  device_code: string | null;
+  needs_code: boolean;
+  output: string;
+  error: string | null;
+}
+
+const acpLogin = ref<AcpLoginStatus>({
+  provider: null,
+  status: "idle",
+  url: null,
+  device_code: null,
+  needs_code: false,
+  output: "",
+  error: null,
+});
+const acpLoginLoading = ref(false);
+const acpCodeSubmitting = ref(false);
+const acpLoginCodeInput = ref("");
+const deviceCodeCopied = ref(false);
+
+const activeProviderLabel = computed(() => {
+  const match = askAiProviders.value.find(p => p.value === mcpSettings.value.ask_ai_provider);
+  return match ? match.title.replace(/^ACP\s*·\s*/, "") : mcpSettings.value.ask_ai_provider;
+});
+
+async function pollAcpLogin() {
+  if (acpLogin.value.status !== "running") return;
+  try {
+    const response = await $axios.get<AcpLoginStatus>("/api/admin/mcp/ask-ai/login");
+    acpLogin.value = response.data;
+    if (response.data.status === "succeeded") {
+      void loadMcp();
+    }
+  }
+  catch {
+    // Non-blocking
+  }
+}
+
+async function startAcpLogin() {
+  if (mcpSettings.value.ask_ai_provider === "api") return;
+  acpLoginLoading.value = true;
+  mcpError.value = "";
+  acpLoginCodeInput.value = "";
+  try {
+    const response = await $axios.post<AcpLoginStatus>("/api/admin/mcp/ask-ai/login/start", {
+      provider: mcpSettings.value.ask_ai_provider,
+    });
+    acpLogin.value = response.data;
+  }
+  catch (error) {
+    const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+    mcpError.value = typeof detail === "string" ? detail : "Could not start ACP sign-in.";
+  }
+  finally {
+    acpLoginLoading.value = false;
+  }
+}
+
+async function submitAcpLoginCode() {
+  if (!acpLoginCodeInput.value.trim()) return;
+  acpCodeSubmitting.value = true;
+  mcpError.value = "";
+  try {
+    const response = await $axios.post<AcpLoginStatus>("/api/admin/mcp/ask-ai/login/code", {
+      code: acpLoginCodeInput.value.trim(),
+    });
+    acpLogin.value = response.data;
+    acpLoginCodeInput.value = "";
+    if (response.data.status === "succeeded") {
+      void loadMcp();
+    }
+  }
+  catch (error) {
+    const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+    mcpError.value = typeof detail === "string" ? detail : "Could not submit authorization code.";
+  }
+  finally {
+    acpCodeSubmitting.value = false;
+  }
+}
+
+async function cancelAcpLogin() {
+  try {
+    const response = await $axios.delete<AcpLoginStatus>("/api/admin/mcp/ask-ai/login");
+    acpLogin.value = response.data;
+  }
+  catch {
+    acpLogin.value.status = "idle";
+  }
+}
+
+function copyDeviceCode() {
+  if (!acpLogin.value.device_code) return;
+  navigator.clipboard?.writeText(acpLogin.value.device_code);
+  deviceCodeCopied.value = true;
+  setTimeout(() => {
+    deviceCodeCopied.value = false;
+  }, 1500);
+}
+
 useIntervalFn(() => {
   if (mcpSettings.value.ask_ai_provider !== "api") void loadMcp();
-}, 3000);
+  if (acpLogin.value.status === "running") void pollAcpLogin();
+}, 2000);
 
 const adminStatsText: { [key: string]: string } = {
   totalRecipes: i18n.t("general.recipes"),

@@ -114,12 +114,15 @@ export interface JevSettingsUpdate {
 export interface McpSettingRequest {
   enabled?: boolean | null;
   ask_ai_provider?: AskAiProvider | null;
+  acp_owner_only?: boolean | null;
 }
 export interface McpSettingResponse {
   enabled: boolean;
   url: string | null;
   configuration_error: string | null;
   ask_ai_provider: AskAiProvider;
+  acp_owner_only: boolean;
+  acp_scope_configured: boolean;
   acp_status: "disabled" | "starting" | "running" | "restarting" | "unavailable";
   acp_configuration_error: string | null;
 }

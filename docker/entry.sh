@@ -17,14 +17,6 @@ start_acp_broker() {
 
     acp_home="$(realpath -m "$acp_home")"
     data_dir="$(realpath -m "$data_dir")"
-    if [[ "$acp_home/" = "$data_dir/"* || "$data_dir/" = "$acp_home/"* ]]; then
-        echo "Ask AI ACP requires separate ACP_HOME and DATA_DIR directories." >&2
-        return
-    fi
-    if [ "$PUID" = "$(id -u mealie-acp)" ]; then
-        echo "Ask AI ACP is unavailable because PUID matches the ACP user ID." >&2
-        return
-    fi
     if ! install -d -o mealie-acp -g mealie-acp -m 0700 "$acp_home" ||
        ! install -d -o mealie-acp -g "$PGID" -m 2750 /run/mealie-acp ||
        ! install -d -o "$PUID" -g "$PGID" -m 0700 "$data_dir"; then
@@ -41,6 +33,13 @@ start_acp_broker() {
 }
 
 change_user() {
+    local acp_uid
+    acp_uid="$(id -u mealie-acp)"
+    if [ "$(id -u)" = "$acp_uid" ]; then
+        echo "The Mealie web application must use a different UID from the ACP agents." >&2
+        exit 1
+    fi
+
     if [ "$(id -u)" = $PUID ]; then
         echo "
         User uid:    $PUID
@@ -48,7 +47,19 @@ change_user() {
         "
     elif [ "$(id -u)" = "0" ]; then
         # If container is started as root then create a new user and switch to it
+        local acp_home data_dir
+        acp_home="$(realpath -m "${ACP_HOME:-/var/lib/mealie-acp}")"
+        data_dir="$(realpath -m "${DATA_DIR:-/app/data}")"
+        if [[ "$acp_home/" = /app/* || "$acp_home/" = "$data_dir/"* ||
+              "$data_dir/" = "$acp_home/"* || "$acp_home" = / || "$data_dir" = / ]]; then
+            echo "ACP_HOME must be separate from /app and DATA_DIR." >&2
+            exit 1
+        fi
         add_user
+        if [ "$(id -u abc)" = "$acp_uid" ]; then
+            echo "PUID must be different from the ACP agent UID." >&2
+            exit 1
+        fi
         chown -R $PUID:$PGID /app
         start_acp_broker
 
