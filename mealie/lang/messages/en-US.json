@@ -25,6 +25,7 @@
             "yields": "Yields"
         },
         "and-amount": "and {amount}",
+        "or": "or",
         "pdf": {
             "cookbook": "Cookbook",
             "contents": "Contents",

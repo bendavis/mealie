@@ -1,5 +1,5 @@
 <template>
-  <div class="text-subtitle-1 dense-markdown ingredient-item">
+  <div class="text-subtitle-1 dense-markdown ingredient-item" :class="{ 'text-wrap': alternatives }">
     <SafeMarkdown
       v-if="parsedIng.quantity"
       class="d-inline"
@@ -23,6 +23,9 @@
         class="text-bold d-inline"
         :source="parsedIng.name"
       />
+      <template v-if="alternatives">
+        {{ $t("login.or") }} <SafeMarkdown class="d-inline" :source="alternatives" />
+      </template>
       <!-- sits before the note, which takes a full block row beneath -->
       <RecipeIngredientSubstitutions v-if="showSubstitutions" :ingredient="ingredient" :scale="scale" />
       <SafeMarkdown
@@ -35,12 +38,12 @@
 </template>
 
 <script setup lang="ts">
-import type { RecipeIngredient } from "~/lib/api/types/household";
+import type { RecipeIngredient, ShoppingListIngredientAlternative } from "~/lib/api/types/household";
 import { useIngredientTextParser } from "~/composables/recipes";
 import RecipeIngredientSubstitutions from "~/components/Domain/Recipe/RecipeIngredientSubstitutions.vue";
 
 interface Props {
-  ingredient: RecipeIngredient;
+  ingredient: RecipeIngredient & { alternatives?: ShoppingListIngredientAlternative[] };
   scale?: number;
   // off by default: the shopping list and the add-to-list dialog reuse this row, and a menu
   // button is noise in both. the recipe renderer opts in
@@ -53,7 +56,8 @@ const props = withDefaults(defineProps<Props>(), {
 const route = useRoute();
 const auth = useMealieAuth();
 const groupSlug = computed(() => route.params.groupSlug || auth.user?.value?.groupSlug || "");
-const { useParsedIngredientText } = useIngredientTextParser();
+const { useParsedIngredientText, formatAlternatives } = useIngredientTextParser();
+const alternatives = computed(() => formatAlternatives(props.ingredient, props.scale));
 
 const parsedIng = computed(() => {
   return useParsedIngredientText(props.ingredient, props.scale, true, groupSlug.value.toString());

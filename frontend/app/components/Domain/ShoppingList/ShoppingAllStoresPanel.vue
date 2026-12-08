@@ -163,7 +163,7 @@
 
 <script setup lang="ts">
 import ShoppingSupplyFlowMap, { type FlowSupplyItem } from "./ShoppingSupplyFlowMap.vue";
-import type { ShoppingListSummary } from "~/lib/api/types/household";
+import type { ShoppingListIngredientAlternative, ShoppingListSummary } from "~/lib/api/types/household";
 
 interface RawShoppingItem {
   id: string;
@@ -172,6 +172,7 @@ interface RawShoppingItem {
   display?: string;
   note?: string;
   quantity?: number;
+  alternatives?: ShoppingListIngredientAlternative[];
   food?: { id: string; name: string } | null;
   unit?: { name: string } | null;
   recipeReferences?: Array<{ recipeId: string; recipeQuantity?: number }>;
@@ -296,7 +297,9 @@ const displayedRows = computed<DisplayRow[]>(() => {
   const groups = new Map<string, RawShoppingItem[]>();
   for (const item of base) {
     const foodKey = (item.food?.name || item.display || item.note || item.id).trim().toLowerCase();
-    const gKey = `${item.shoppingListId}::${foodKey}::${item.checked ? "1" : "0"}`;
+    const gKey = item.alternatives?.length
+      ? item.id
+      : `${item.shoppingListId}::${foodKey}::${item.checked ? "1" : "0"}`;
     const bucket = groups.get(gKey) || [];
     bucket.push(item);
     groups.set(gKey, bucket);
@@ -330,8 +333,8 @@ const flowItems = computed<FlowSupplyItem[]>(() =>
     .filter(i => !i.checked)
     .map(i => ({
       id: i.id,
-      name: i.food?.name || i.display || i.note || "Item",
-      quantityLabel: [i.quantity, i.unit?.name].filter(Boolean).join(" ") || "1",
+      name: (i.alternatives?.length ? i.display : i.food?.name) || i.display || i.note || "Item",
+      quantityLabel: i.alternatives?.length ? "" : [i.quantity, i.unit?.name].filter(Boolean).join(" ") || "1",
       storeId: i.shoppingListId,
       storeName: storeNameById.value.get(i.shoppingListId) || "List",
       recipes: resolveRecipes([i]).map(r => r.name),

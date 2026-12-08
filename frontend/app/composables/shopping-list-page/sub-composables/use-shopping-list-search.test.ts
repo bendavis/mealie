@@ -53,6 +53,22 @@ describe("useShoppingListSearch matching", () => {
     expect(items.filter(matchesSearch).map(i => i.id)).toEqual(["a"]);
   });
 
+  test("finds a single row by any of its three foods", () => {
+    const salt = listItem("salt", {
+      food: makeIngredientFood({ id: "table", name: "Table salt" }),
+      alternatives: [
+        { food: { id: "kosher", name: "Kosher salt", pluralName: null }, quantity: 1 },
+        { food: { id: "sea", name: "Sea salt", pluralName: null }, quantity: 2 },
+      ],
+    });
+    const items = [salt, listItem("bread", { note: "Bread" })];
+    for (const query of ["table", "kosher", "sea", "salt"]) {
+      const { canSearch, matchesSearch } = searchFor(items, query);
+      expect(canSearch.value).toBe(true);
+      expect(items.filter(matchesSearch)).toEqual([salt]);
+    }
+  });
+
   test("matches a food-backed item by its note as well as its food", () => {
     const items = [
       listItem("a", { food: makeIngredientFood({ id: "f1", name: "Avocado" }), note: "ripe ones" }),

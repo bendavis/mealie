@@ -105,6 +105,9 @@ class IngredientUnitModel(SqlAlchemyBase, BaseMixins):
     fraction: FilterableColumn[bool | None] = mapped_column(Boolean, default=True)
 
     ingredients: Mapped[list[RecipeIngredientModel]] = orm.relationship("RecipeIngredientModel", back_populates="unit")
+    alternatives: Mapped[list[RecipeIngredientSubstitutionModel]] = orm.relationship(
+        "RecipeIngredientSubstitutionModel", back_populates="alternative_unit"
+    )
     aliases: Mapped[list[IngredientUnitAliasModel]] = orm.relationship(
         "IngredientUnitAliasModel",
         back_populates="unit",
@@ -563,10 +566,41 @@ class RecipeIngredientModel(SqlAlchemyBase, BaseMixins):
         reconcile with, and no unique constraint for a re-insert to collide with.
         """
 
-        self.substitutions = [
-            RecipeIngredientSubstitutionModel(substitute_food_id=substitute_food_id, note=note)
-            for substitute_food_id, note in resolve_substitutions(session, group_id, substitutions)
-        ]
+        resolved = resolve_substitutions(session, group_id, substitutions)
+        options_by_food = {
+            sub["substitute_food_id"]: sub
+            for sub in substitutions or []
+            if sub.get("substitute_food_id") and sub.get("alternative_quantity") is not None
+        }
+
+        unit_ids = {sub["alternative_unit_id"] for sub in options_by_food.values() if sub.get("alternative_unit_id")}
+        valid_unit_ids = (
+            set(
+                session.scalars(
+                    sa.select(IngredientUnitModel.id).where(
+                        IngredientUnitModel.group_id == group_id, IngredientUnitModel.id.in_(unit_ids)
+                    )
+                )
+            )
+            if unit_ids
+            else set()
+        )
+
+        rows = []
+        for food_id, note in resolved:
+            option = options_by_food.get(food_id, {})
+            unit_id = option.get("alternative_unit_id")
+            if unit_id is not None and unit_id not in valid_unit_ids:
+                continue
+            rows.append(
+                RecipeIngredientSubstitutionModel(
+                    substitute_food_id=food_id,
+                    note=note,
+                    alternative_quantity=option.get("alternative_quantity"),
+                    alternative_unit_id=unit_id,
+                )
+            )
+        self.substitutions = rows
 
     @auto_init()
     def __init__(
@@ -662,6 +696,9 @@ class RecipeIngredientSubstitutionModel(SqlAlchemyBase, BaseMixins):
     )
 
     note: FilterableColumn[str | None] = mapped_column(String)
+    alternative_quantity: Mapped[float | None] = mapped_column(Float)
+    alternative_unit_id: Mapped[GUID | None] = mapped_column(GUID, ForeignKey("ingredient_units.id"), index=True)
+    alternative_unit: Mapped[IngredientUnitModel | None] = orm.relationship(back_populates="alternatives")
 
     # note-only substitutions have no name to sort by, so display order is stored
     position: FilterableColumn[int | None] = mapped_column(Integer, index=True)

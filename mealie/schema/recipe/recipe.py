@@ -388,7 +388,12 @@ class RecipeOut(RecipeSummary):
             .options(*IngredientFoodOut.loader_options()),
             selectinload(RecipeModel.recipe_ingredient)
             .selectinload(RecipeIngredientModel.substitutions)
-            .joinedload(RecipeIngredientSubstitutionModel.substitute_food),
+            .options(
+                joinedload(RecipeIngredientSubstitutionModel.substitute_food),
+                joinedload(RecipeIngredientSubstitutionModel.alternative_unit).options(
+                    *IngredientUnitOut.loader_options()
+                ),
+            ),
             selectinload(RecipeModel.recipe_instructions).joinedload(RecipeInstruction.ingredient_references),
             selectinload(RecipeModel.recipe_instructions).joinedload(RecipeInstruction.note_references),
             joinedload(RecipeModel.nutrition),

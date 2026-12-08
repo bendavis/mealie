@@ -285,3 +285,83 @@ def test_deleting_a_substitute_food_removes_the_substitution(api_client: TestCli
 
     assert [sub["substituteFoodId"] for sub in remaining] == [kept["id"], None]
     assert remaining[1]["note"] == "or use tofu"
+
+
+def test_ingredient_alternatives_search_and_shop_as_one_item(api_client: TestClient, unique_user: TestUser):
+    primary, alternate, third, advice = [create_food(unique_user, api_client) for _ in range(4)]
+    unit_response = api_client.post(api_routes.units, json={"name": random_string()}, headers=unique_user.token)
+    assert unit_response.status_code == 201
+    unit = unit_response.json()
+
+    recipe = create_recipe_with_substitutions(
+        unique_user,
+        api_client,
+        [
+            {"substituteFoodId": alternate["id"], "alternativeQuantity": 1, "alternativeUnitId": unit["id"]},
+            {"substituteFoodId": third["id"], "alternativeQuantity": 2},
+            {"substituteFoodId": advice["id"], "note": "Use sparingly"},
+        ],
+    )
+    slug = recipe["slug"]
+    recipe["recipeIngredient"][0].update({"food": primary, "quantity": 0.5, "note": ""})
+    response = api_client.put(api_routes.recipes_slug(slug), json=recipe, headers=unique_user.token)
+    assert response.status_code == 200
+
+    for food in (primary, alternate, third):
+        response = api_client.get(api_routes.recipes, params={"search": food["name"]}, headers=unique_user.token)
+        assert response.status_code == 200
+        assert [entry["slug"] for entry in response.json()["items"]] == [slug]
+
+    response = api_client.post(
+        api_routes.households_shopping_lists, json={"name": random_string()}, headers=unique_user.token
+    )
+    assert response.status_code == 201
+    list_id = response.json()["id"]
+    add_route = api_routes.households_shopping_lists_item_id_recipe(list_id)
+    list_route = api_routes.households_shopping_lists_item_id(list_id)
+
+    def assert_amounts(scale: int) -> None:
+        response = api_client.get(list_route, headers=unique_user.token)
+        assert response.status_code == 200
+        [item] = response.json()["listItems"]
+        assert item["food"]["id"] == primary["id"]
+        assert item["quantity"] == 0.5 * scale
+        assert item["display"].count(" or ") == 2
+        first, second = item["alternatives"]
+        assert first["food"]["id"] == alternate["id"]
+        assert first["quantity"] == scale
+        assert first["unit"]["id"] == unit["id"]
+        assert second["food"]["id"] == third["id"]
+        assert second["quantity"] == 2 * scale
+        assert second["unit"] is None
+
+    for increment, expected_total in ((2, 2), (1, 3)):
+        response = api_client.post(
+            add_route,
+            json=[{"recipeId": recipe["id"], "recipeIncrementQuantity": increment}],
+            headers=unique_user.token,
+        )
+        assert response.status_code == 200
+        assert_amounts(expected_total)
+
+    response = api_client.post(
+        api_routes.households_shopping_lists_item_id_recipe_recipe_id_delete(list_id, recipe["id"]),
+        json={"recipeDecrementQuantity": 1},
+        headers=unique_user.token,
+    )
+    assert response.status_code == 200
+    assert_amounts(2)
+
+    renamed = random_string(12)
+    response = api_client.put(
+        api_routes.foods_item_id(alternate["id"]),
+        json={"id": alternate["id"], "name": renamed},
+        headers=unique_user.token,
+    )
+    assert response.status_code == 200
+    response = api_client.get(api_routes.recipes, params={"search": renamed}, headers=unique_user.token)
+    assert [entry["slug"] for entry in response.json()["items"]] == [slug]
+    response = api_client.get(api_routes.recipes, params={"search": alternate["name"]}, headers=unique_user.token)
+    assert response.json()["items"] == []
+    response = api_client.get(list_route, headers=unique_user.token)
+    assert response.json()["listItems"][0]["alternatives"][0]["food"]["name"] == alternate["name"]
