@@ -294,12 +294,7 @@ watch(
   ([slug, name]) => {
     if (!slug) return;
     const gSlug = (route.params.groupSlug as string) || auth.user.value?.groupSlug || "home";
-    recipeTabs.openTab({
-      slug,
-      name: name || slug,
-      groupSlug: gSlug,
-      route: route.fullPath || `/g/${gSlug}/r/${slug}`,
-    });
+    recipeTabs.updateTabMeta(slug, gSlug, { name: name || slug });
   },
   { immediate: true },
 );
