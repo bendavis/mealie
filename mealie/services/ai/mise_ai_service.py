@@ -294,7 +294,40 @@ class MiseAiService(BaseService):
         data_service.write_image(img_bytes, extension="png")
         return RecipeGenerateImageOut(recipe_slug=recipe.slug, prompt_used=prompt, image_updated=True)
 
-    def chat(self, req: AiChatRequest) -> AiChatResponse:
+    async def _call_byok_llm(self, system_prompt: str, user_prompt: str) -> str | None:
+        """Calls the group's configured OpenAI-compatible BYOK AIProvider if available."""
+        group = self.repos.groups.get_one(self.group_id)
+        providers = (group.ai_provider_settings.providers if group and group.ai_provider_settings else []) or []
+        provider = next((p for p in providers if p.api_key or p.base_url), None)
+        if not provider:
+            return None
+        base_url = (provider.base_url or "https://api.openai.com/v1").rstrip("/")
+        model = getattr(provider, "model", None) or "gpt-4o-mini"
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if provider.api_key:
+            headers["Authorization"] = f"Bearer {provider.api_key}"
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                resp = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": model,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        "temperature": 0.4,
+                    },
+                )
+                if resp.status_code != 200:
+                    return None
+                data = resp.json()
+                return (data.get("choices") or [{}])[0].get("message", {}).get("content")
+        except Exception:
+            return None
+
+    async def chat(self, req: AiChatRequest) -> AiChatResponse:
         low = req.message.lower()
         tools_used: list[AiToolExecution] = []
 
@@ -378,10 +411,26 @@ class MiseAiService(BaseService):
                     tools_used=tools_used,
                 )
 
-        # 4. General recipe search fallback
+        # 4. General recipe search + live BYOK LLM completion when configured
         all_recipes = self.repos.recipes.get_all()
         matches = [r for r in all_recipes if any(tok in (r.name or "").lower() for tok in low.split() if len(tok) > 3)]
         tools_used.append(AiToolExecution(tool="search_recipes", summary=f"Searched {len(all_recipes)} recipes"))
+
+        # Build compact scoped kitchen snapshot for BYOK LLM
+        recipe_names = ", ".join(r.name for r in all_recipes[:20] if r.name)
+        active_recipe = self._get_recipe(req.context.recipe_slug) if req.context.recipe_slug else None
+        active_ctx = f"Active recipe on screen: {active_recipe.name}." if active_recipe else ""
+        llm_reply = await self._call_byok_llm(
+            system_prompt=(
+                "You are Mise, a concise, practical kitchen assistant for a self-hosted Mealie recipe library. "
+                f"Current view: {req.context.view}. {active_ctx} "
+                f"Sample recipes in user's library: {recipe_names or 'none yet'}."
+            ),
+            user_prompt=req.message,
+        )
+        if llm_reply:
+            return AiChatResponse(reply=llm_reply, tools_used=tools_used)
+
         if matches:
             listed = ", ".join(f"**{r.name}**" for r in matches[:5])
             return AiChatResponse(reply=f"Matching recipes in your library: {listed}.", tools_used=tools_used)
