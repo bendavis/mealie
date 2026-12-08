@@ -97,6 +97,23 @@
                 </div>
               </div>
             </div>
+
+            <div
+              v-if="costResult.breakdown?.length"
+              class="mt-3"
+            >
+              <div class="text-caption font-weight-bold mb-1">
+                INGREDIENT BREAKDOWN
+              </div>
+              <div
+                v-for="row in costResult.breakdown"
+                :key="row.name"
+                class="d-flex justify-space-between text-caption py-1 border-b"
+              >
+                <span class="text-truncate pr-2">{{ row.name }}</span>
+                <span class="mise-mono">${{ row.estimatedCostUsd.toFixed(2) }} · {{ row.calories }} kcal</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -170,6 +187,18 @@
                 {{ st }}
               </li>
             </ul>
+            <div class="d-flex justify-end mt-3">
+              <v-btn
+                color="primary"
+                variant="flat"
+                size="small"
+                :loading="forking"
+                prepend-icon="mdi-source-fork"
+                @click="saveTwistFork"
+              >
+                Save as New Recipe (Fork)
+              </v-btn>
+            </div>
           </div>
         </div>
 
@@ -212,6 +241,19 @@
                 <code>{{ fix.original }}</code> → <strong>{{ fix.normalizedFood }}</strong> ({{ fix.reason }})
               </li>
             </ul>
+            <div class="d-flex justify-end mt-3">
+              <v-btn
+                color="primary"
+                variant="flat"
+                size="small"
+                :loading="applyingOrg"
+                :disabled="organizeResult.applied"
+                prepend-icon="mdi-check"
+                @click="applyOrganize"
+              >
+                {{ organizeResult.applied ? "Applied ✓" : "Apply Step Timers & Fixes" }}
+              </v-btn>
+            </div>
           </div>
         </div>
 
@@ -284,8 +326,13 @@ defineEmits<{
 }>();
 
 const aiApi = useMiseAiApi();
+const auth = useMealieAuth();
+const router = useRouter();
+const route = useRoute();
 const tab = ref<"cost" | "twist" | "organize" | "photo">("cost");
 const loading = ref(false);
+const forking = ref(false);
+const applyingOrg = ref(false);
 
 const costResult = ref<RecipeNutritionCostOut | null>(null);
 const twistPrompt = ref("");
@@ -325,6 +372,60 @@ async function runOrganize() {
   }
   finally {
     loading.value = false;
+  }
+}
+
+async function applyOrganize() {
+  if (!props.recipe.slug) return;
+  applyingOrg.value = true;
+  try {
+    organizeResult.value = await $fetch<RecipeOrganizeOut>(
+      `/api/ai/recipes/${props.recipe.slug}/organize`,
+      {
+        method: "POST",
+        params: { apply: true },
+        headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
+      },
+    );
+  }
+  finally {
+    applyingOrg.value = false;
+  }
+}
+
+async function saveTwistFork() {
+  if (!twistResult.value || !auth.isLoggedIn.value) return;
+  forking.value = true;
+  const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
+  try {
+    const newSlug = await $fetch<string>("/api/recipes", {
+      method: "POST",
+      body: { name: twistResult.value.suggestedTitle },
+      headers,
+    });
+    if (newSlug) {
+      const existingIngs = (props.recipe.recipeIngredient || []).map(i => ({
+        quantity: i.quantity,
+        note: i.display || i.note || i.food?.name || "",
+      }));
+      const addedIngs = twistResult.value.addedIngredients.map(txt => ({ note: txt }));
+      const existingSteps = (props.recipe.recipeInstructions || []).map(s => ({ title: s.title, text: s.text }));
+      const addedSteps = twistResult.value.addedSteps.map(txt => ({ text: txt }));
+      await $fetch(`/api/recipes/${newSlug}`, {
+        method: "PATCH",
+        body: {
+          description: twistResult.value.notes || props.recipe.description,
+          recipeIngredient: [...existingIngs, ...addedIngs],
+          recipeInstructions: [...existingSteps, ...addedSteps],
+        },
+        headers,
+      });
+      const gSlug = (route.params.groupSlug as string) || auth.user.value?.groupSlug || "home";
+      router.push(`/g/${gSlug}/r/${newSlug}`);
+    }
+  }
+  finally {
+    forking.value = false;
   }
 }
 

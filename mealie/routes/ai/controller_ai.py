@@ -28,9 +28,9 @@ class MiseAiController(BaseUserController):
         return MiseAiService(self.group_id, self.household_id, self.user.id, self.repos)
 
     @router.post("/chat", response_model=AiChatResponse)
-    def chat(self, payload: AiChatRequest):
-        """Screen-context-aware Kitchen Assistant backed by local Mealie tools."""
-        return self.service.chat(payload)
+    async def chat(self, payload: AiChatRequest):
+        """Screen-context-aware Kitchen Assistant backed by local Mealie tools + BYOK LLM."""
+        return await self.service.chat(payload)
 
     @router.post("/recipes/{slug}/compute-nutrition", response_model=RecipeNutritionCostOut)
     def compute_nutrition(self, slug: str):
