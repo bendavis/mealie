@@ -3,9 +3,10 @@
     <RecipeAtMentionBar
       v-model:view-mode="viewMode"
       v-model:active-filter="quickFilter"
-      v-model:search-query="explorerSearchState.search"
+      v-model:search-query="activeSearch"
       v-model:show-filters="showAdvancedFilters"
       :want-to-try-count="wantToTryIds.size"
+      @submit="triggerSearchNow"
     >
       <template v-if="isOwnGroup && group?.aiProviderSettings?.jevConfigured" #search-action>
         <RecipeJevSearch :key="groupSlug" :group-slug="groupSlug" />
@@ -28,20 +29,21 @@
         :recipes="displayedRecipes"
         :group-slug="groupSlug"
         :want-to-try-ids="wantToTryIds"
-        :search="explorerSearchState.search"
+        :search="activeSearch"
         :quick-filter="quickFilter"
         @toggle-want-to-try="toggleWantToTry"
       />
 
       <RecipeSwipeDeck
-        v-else-if="ready && viewMode === 'swipe'"
+        v-if="ready && viewMode === 'swipe'"
         :recipes="displayedRecipes"
         :group-slug="groupSlug"
         @want-to-try="addWantToTry"
       />
 
       <RecipeCardSection
-        v-else-if="ready"
+        v-if="ready"
+        v-show="viewMode === 'cards'"
         :icon="$globals.icons.silverwareForkKnife"
         :title="$t('general.recipes')"
         :recipes="displayedRecipes"
@@ -64,7 +66,6 @@ import RecipeJevSearch from "~/components/Domain/Recipe/RecipeJevSearch.vue";
 import { useLoggedInState } from "~/composables/use-logged-in-state";
 import RecipeCardSection from "~/components/Domain/Recipe/RecipeCardSection.vue";
 import { useLazyRecipes } from "~/composables/recipes";
-import { useRecipeExplorerSearch } from "~/composables/use-recipe-explorer-search";
 import type { RecipeSummary } from "~/lib/api/types/recipe";
 
 const auth = useMealieAuth();
@@ -74,7 +75,6 @@ const { group } = useGroupSelf();
 const groupSlug = computed(() => (route.params.groupSlug as string) || auth.user.value?.groupSlug || "");
 
 const { recipes, appendRecipes, replaceRecipes } = useLazyRecipes(isOwnGroup.value ? null : groupSlug.value);
-const { state: explorerSearchState } = useRecipeExplorerSearch(groupSlug);
 
 const ready = ref(false);
 const searchComponent = ref<InstanceType<typeof RecipeExplorerPageSearch>>();
@@ -82,6 +82,19 @@ const viewMode = ref<MiseRecipeViewMode>("cards");
 const quickFilter = ref<MiseQuickFilter>(null);
 const showAdvancedFilters = ref(false);
 const wantToTryIds = ref<Set<string>>(new Set());
+
+const activeSearch = computed({
+  get: () => searchComponent.value?.state?.search || "",
+  set: (val: string) => {
+    if (searchComponent.value?.state) {
+      searchComponent.value.state.search = val;
+    }
+  },
+});
+
+function triggerSearchNow() {
+  searchComponent.value?.search?.();
+}
 
 const searchQuery = computed(() => {
   return searchComponent.value?.passedQueryWithSeed || {};
