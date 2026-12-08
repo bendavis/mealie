@@ -109,6 +109,16 @@
                     Out
                   </button>
                 </div>
+                <v-btn
+                  v-if="getStatus(food.id) === 'low'"
+                  size="x-small"
+                  variant="tonal"
+                  color="primary"
+                  :disabled="restockedIds.has(food.id)"
+                  @click="restockFood(food)"
+                >
+                  {{ restockedIds.has(food.id) ? "Added ✓" : "+ List" }}
+                </v-btn>
               </div>
             </template>
           </v-list-item>
@@ -140,6 +150,31 @@ const activeFilter = ref<"all" | "in_stock" | "low">("all");
 const selectedFood = ref<IngredientFoodOut | null>(null);
 const search = ref("");
 const saving = ref(false);
+const restockedIds = ref<Set<string>>(new Set());
+
+async function restockFood(food: IngredientFoodOut) {
+  if (!auth.isLoggedIn.value) return;
+  const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
+  try {
+    const lists = await $fetch<{ items: Array<{ id: string }> }>("/api/households/shopping/lists", {
+      params: { perPage: 1 },
+      headers,
+    });
+    const listId = lists.items?.[0]?.id;
+    if (!listId) return;
+    await $fetch("/api/households/shopping/items", {
+      method: "POST",
+      body: { shoppingListId: listId, foodId: food.id, note: food.name, quantity: 1 },
+      headers,
+    });
+    const next = new Set(restockedIds.value);
+    next.add(food.id);
+    restockedIds.value = next;
+  }
+  catch {
+    // Non-blocking
+  }
+}
 
 function getStatus(foodId: string): "in_stock" | "low" {
   return stockStatuses.value[foodId] || "in_stock";

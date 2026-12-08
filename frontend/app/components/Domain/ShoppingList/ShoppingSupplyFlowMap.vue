@@ -3,7 +3,7 @@
     <div class="mise-flow-toolbar">
       <div class="d-flex align-center ga-2 flex-wrap">
         <span class="mise-flow-title">Supply Flow Map</span>
-        <span class="mise-flow-hint">Click a recipe or store to trace shared ingredients</span>
+        <span class="mise-flow-hint">Click a recipe or store to trace shared ingredients · Re-route stores live</span>
       </div>
       <div class="d-flex align-center ga-2">
         <button
@@ -34,70 +34,109 @@
 
     <div
       v-else
-      class="mise-flow-grid"
+      ref="stageRef"
+      class="mise-flow-stage"
     >
-      <!-- Column 1: Recipes -->
-      <div class="mise-flow-col">
-        <div class="mise-flow-col__head">
-          RECIPES ({{ recipeNodes.length }})
-        </div>
-        <button
-          v-for="r in recipeNodes"
-          :key="r.name"
-          type="button"
-          class="mise-flow-node"
-          :class="{ 'mise-flow-node--active': selectedRecipe === r.name }"
-          @click="selectedRecipe = selectedRecipe === r.name ? null : r.name"
-        >
-          <span class="mise-flow-node__name text-truncate">{{ r.name }}</span>
-          <span class="mise-flow-node__badge">{{ r.count }}</span>
-        </button>
-      </div>
+      <!-- Live SVG Bezier Connectors -->
+      <svg
+        class="mise-flow-svg d-none d-md-block"
+        :viewBox="`0 0 ${svgBox.w} ${svgBox.h}`"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path
+          v-for="(edge, idx) in svgEdges"
+          :key="idx"
+          :d="edge.d"
+          fill="none"
+          :stroke="edge.shared ? 'var(--mise-accent)' : 'var(--mise-border-strong)'"
+          :stroke-width="edge.shared ? 2 : 1.25"
+          :stroke-opacity="edge.shared ? 0.72 : 0.55"
+        />
+      </svg>
 
-      <!-- Column 2: Consolidated Ingredients -->
-      <div class="mise-flow-col">
-        <div class="mise-flow-col__head">
-          INGREDIENTS ({{ visibleIngredients.length }})
+      <div class="mise-flow-grid">
+        <!-- Column 1: Recipes -->
+        <div class="mise-flow-col">
+          <div class="mise-flow-col__head">
+            RECIPES ({{ recipeNodes.length }})
+          </div>
+          <button
+            v-for="r in recipeNodes"
+            :key="r.name"
+            :ref="el => setNodeRef(`rec:${r.name}`, el as HTMLElement | null)"
+            type="button"
+            class="mise-flow-node"
+            :class="{ 'mise-flow-node--active': selectedRecipe === r.name }"
+            @click="selectedRecipe = selectedRecipe === r.name ? null : r.name"
+          >
+            <span class="mise-flow-node__name text-truncate">{{ r.name }}</span>
+            <span class="mise-flow-node__badge">{{ r.count }}</span>
+          </button>
         </div>
-        <div
-          v-for="ing in visibleIngredients"
-          :key="ing.key"
-          class="mise-flow-node mise-flow-node--ing"
-          :class="{
-            'mise-flow-node--shared': ing.recipes.length > 1,
-          }"
-        >
-          <div class="d-flex align-center justify-space-between ga-2">
-            <span class="mise-flow-node__name text-truncate">{{ ing.name }}</span>
-            <span
-              v-if="ing.recipes.length > 1"
-              class="mise-shared-badge"
+
+        <!-- Column 2: Consolidated Ingredients -->
+        <div class="mise-flow-col">
+          <div class="mise-flow-col__head">
+            INGREDIENTS ({{ visibleIngredients.length }})
+          </div>
+          <div
+            v-for="ing in visibleIngredients"
+            :key="ing.key"
+            :ref="el => setNodeRef(`ing:${ing.key}`, el as HTMLElement | null)"
+            class="mise-flow-node mise-flow-node--ing"
+            :class="{
+              'mise-flow-node--shared': ing.recipes.length > 1,
+            }"
+          >
+            <div class="d-flex align-center justify-space-between ga-2">
+              <span class="mise-flow-node__name text-truncate">{{ ing.name }}</span>
+              <span
+                v-if="ing.recipes.length > 1"
+                class="mise-shared-badge"
+              >
+                {{ ing.recipes.length }}× shared
+              </span>
+            </div>
+            <div class="mise-flow-node__sub">
+              {{ ing.quantityLabel }} → {{ ing.storeName }}
+            </div>
+            <div
+              v-if="stores.length > 1"
+              class="d-flex flex-wrap ga-1 mt-1"
             >
-              {{ ing.recipes.length }}× shared
-            </span>
-          </div>
-          <div class="mise-flow-node__sub">
-            {{ ing.quantityLabel }} → {{ ing.storeName }}
+              <button
+                v-for="st in stores"
+                :key="st.id"
+                type="button"
+                class="mise-reroute-pill"
+                :class="{ 'mise-reroute-pill--active': ing.storeId === st.id }"
+                @click="$emit('reroute-store', ing.itemIds, st.id)"
+              >
+                {{ st.name }}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- Column 3: Target Stores / Pantry -->
-      <div class="mise-flow-col">
-        <div class="mise-flow-col__head">
-          STORES ({{ storeNodes.length }})
+        <!-- Column 3: Target Stores -->
+        <div class="mise-flow-col">
+          <div class="mise-flow-col__head">
+            STORES ({{ storeNodes.length }})
+          </div>
+          <button
+            v-for="s in storeNodes"
+            :key="s.id"
+            :ref="el => setNodeRef(`store:${s.id}`, el as HTMLElement | null)"
+            type="button"
+            class="mise-flow-node"
+            :class="{ 'mise-flow-node--active': selectedStore === s.id }"
+            @click="selectedStore = selectedStore === s.id ? null : s.id"
+          >
+            <span class="mise-flow-node__name text-truncate">{{ s.name }}</span>
+            <span class="mise-flow-node__badge">{{ s.count }}</span>
+          </button>
         </div>
-        <button
-          v-for="s in storeNodes"
-          :key="s.id"
-          type="button"
-          class="mise-flow-node"
-          :class="{ 'mise-flow-node--active': selectedStore === s.id }"
-          @click="selectedStore = selectedStore === s.id ? null : s.id"
-        >
-          <span class="mise-flow-node__name text-truncate">{{ s.name }}</span>
-          <span class="mise-flow-node__badge">{{ s.count }}</span>
-        </button>
       </div>
     </div>
   </div>
@@ -115,22 +154,43 @@ export interface FlowSupplyItem {
 
 interface Props {
   items: FlowSupplyItem[];
+  stores?: Array<{ id: string; name: string }>;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  stores: () => [],
+});
+
+defineEmits<{
+  "reroute-store": [itemIds: string[], targetStoreId: string];
+}>();
 
 const sharedOnly = ref(false);
 const selectedRecipe = ref<string | null>(null);
 const selectedStore = ref<string | null>(null);
 
+const stageRef = ref<HTMLElement | null>(null);
+const nodeEls = new Map<string, HTMLElement>();
+const svgBox = reactive({ w: 800, h: 400 });
+const svgEdges = ref<Array<{ d: string; shared: boolean }>>([]);
+
+function setNodeRef(key: string, el: HTMLElement | null) {
+  if (el) nodeEls.set(key, el);
+  else nodeEls.delete(key);
+}
+
 const consolidated = computed(() => {
-  const map = new Map<string, { key: string; name: string; quantityLabel: string; storeId: string; storeName: string; recipes: string[] }>();
+  const map = new Map<
+    string,
+    { key: string; name: string; quantityLabel: string; storeId: string; storeName: string; recipes: string[]; itemIds: string[] }
+  >();
   for (const item of props.items) {
     const key = item.name.trim().toLowerCase();
     const existing = map.get(key);
     if (existing) {
       const recSet = new Set([...existing.recipes, ...item.recipes]);
       existing.recipes = Array.from(recSet);
+      existing.itemIds.push(item.id);
     }
     else {
       map.set(key, {
@@ -140,6 +200,7 @@ const consolidated = computed(() => {
         storeId: item.storeId,
         storeName: item.storeName,
         recipes: [...item.recipes],
+        itemIds: [item.id],
       });
     }
   }
@@ -179,13 +240,74 @@ const storeNodes = computed(() => {
   }
   return Array.from(map.values()).sort((a, b) => b.count - a.count);
 });
+
+function recomputeSvg() {
+  const stage = stageRef.value;
+  if (!stage) return;
+  const sRect = stage.getBoundingClientRect();
+  svgBox.w = Math.max(1, sRect.width);
+  svgBox.h = Math.max(1, sRect.height);
+
+  const edges: Array<{ d: string; shared: boolean }> = [];
+  for (const ing of visibleIngredients.value) {
+    const ingEl = nodeEls.get(`ing:${ing.key}`);
+    if (!ingEl) continue;
+    const iRect = ingEl.getBoundingClientRect();
+    const ixLeft = iRect.left - sRect.left;
+    const ixRight = iRect.right - sRect.left;
+    const iy = iRect.top + iRect.height / 2 - sRect.top;
+    const isShared = ing.recipes.length > 1;
+
+    // Recipe -> Ingredient
+    const recs = ing.recipes.length ? ing.recipes : ["Manual / Standalone"];
+    for (const rName of recs) {
+      const rEl = nodeEls.get(`rec:${rName}`);
+      if (!rEl) continue;
+      const rRect = rEl.getBoundingClientRect();
+      const rx = rRect.right - sRect.left;
+      const ry = rRect.top + rRect.height / 2 - sRect.top;
+      const cx = (rx + ixLeft) / 2;
+      edges.push({
+        d: `M ${rx} ${ry} C ${cx} ${ry}, ${cx} ${iy}, ${ixLeft} ${iy}`,
+        shared: isShared,
+      });
+    }
+
+    // Ingredient -> Store
+    const stEl = nodeEls.get(`store:${ing.storeId}`);
+    if (stEl) {
+      const stRect = stEl.getBoundingClientRect();
+      const sx = stRect.left - sRect.left;
+      const sy = stRect.top + stRect.height / 2 - sRect.top;
+      const cx = (ixRight + sx) / 2;
+      edges.push({
+        d: `M ${ixRight} ${iy} C ${cx} ${iy}, ${cx} ${sy}, ${sx} ${sy}`,
+        shared: isShared,
+      });
+    }
+  }
+  svgEdges.value = edges;
+}
+
+watch([visibleIngredients, () => props.items], () => {
+  nextTick(() => setTimeout(recomputeSvg, 40));
+}, { deep: true });
+
+onMounted(() => {
+  nextTick(() => setTimeout(recomputeSvg, 60));
+  window.addEventListener("resize", recomputeSvg);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("resize", recomputeSvg);
+});
 </script>
 
 <style scoped>
 .mise-flow-wrap {
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
+  border: 1px solid var(--mise-border);
   border-radius: 12px;
-  background: var(--mise-surface, #ffffff);
+  background: var(--mise-surface);
   overflow: hidden;
 }
 
@@ -196,8 +318,8 @@ const storeNodes = computed(() => {
   gap: 10px;
   flex-wrap: wrap;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
-  background: var(--mise-surface-2, #f8fafc);
+  border-bottom: 1px solid var(--mise-border);
+  background: var(--mise-surface-2);
 }
 
 .mise-flow-title {
@@ -207,7 +329,7 @@ const storeNodes = computed(() => {
 
 .mise-flow-hint {
   font-size: 12px;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
 }
 
 .mise-flow-toggle {
@@ -215,27 +337,43 @@ const storeNodes = computed(() => {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.16));
-  background: var(--mise-surface, #ffffff);
+  border: 1px solid var(--mise-border-strong);
+  background: var(--mise-surface);
   cursor: pointer;
 }
 
 .mise-flow-toggle--active {
-  border-color: var(--mise-accent, #e85d04);
-  background: rgba(232, 93, 4, 0.12);
-  color: var(--mise-accent, #e85d04);
+  border-color: var(--mise-accent);
+  background: var(--mise-primary-soft);
+  color: var(--mise-accent);
+}
+
+.mise-flow-stage {
+  position: relative;
+}
+
+.mise-flow-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .mise-flow-grid {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
+  gap: 44px;
   padding: 16px;
 }
 
 @media (max-width: 780px) {
   .mise-flow-grid {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 }
 
@@ -246,10 +384,10 @@ const storeNodes = computed(() => {
 }
 
 .mise-flow-col__head {
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 11px;
   font-weight: 700;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
   margin-bottom: 2px;
 }
 
@@ -262,8 +400,8 @@ const storeNodes = computed(() => {
   text-align: left;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.1));
-  background: var(--mise-surface, #ffffff);
+  border: 1px solid var(--mise-border);
+  background: var(--mise-surface);
   cursor: pointer;
 }
 
@@ -274,12 +412,12 @@ const storeNodes = computed(() => {
 }
 
 .mise-flow-node--active {
-  border-color: var(--mise-accent, #e85d04);
-  background: rgba(232, 93, 4, 0.08);
+  border-color: var(--mise-accent);
+  background: var(--mise-primary-soft);
 }
 
 .mise-flow-node--shared {
-  border-left: 3px solid var(--mise-accent, #e85d04);
+  border-left: 3px solid var(--mise-accent);
 }
 
 .mise-flow-node__name {
@@ -288,35 +426,52 @@ const storeNodes = computed(() => {
 }
 
 .mise-flow-node__sub {
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 11px;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
   margin-top: 2px;
 }
 
 .mise-flow-node__badge {
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--mise-surface-2, #f1f5f9);
+  background: var(--mise-surface-2);
 }
 
 .mise-shared-badge {
-  font-family: var(--mise-font-mono, ui-monospace, monospace);
+  font-family: var(--mise-mono);
   font-size: 10px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(232, 93, 4, 0.14);
-  color: var(--mise-accent, #e85d04);
+  background: var(--mise-primary-soft);
+  color: var(--mise-accent);
   white-space: nowrap;
+}
+
+.mise-reroute-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border: 1px solid var(--mise-border-strong);
+  background: var(--mise-surface);
+  color: var(--mise-text-muted);
+  cursor: pointer;
+}
+
+.mise-reroute-pill--active {
+  border-color: var(--mise-accent);
+  background: var(--mise-primary-soft);
+  color: var(--mise-accent);
 }
 
 .mise-flow-empty {
   padding: 36px 20px;
   text-align: center;
   font-size: 14px;
-  color: var(--mise-text-muted, #64748b);
+  color: var(--mise-text-muted);
 }
 </style>
