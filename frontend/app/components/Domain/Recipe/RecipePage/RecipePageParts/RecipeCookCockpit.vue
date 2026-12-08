@@ -16,7 +16,7 @@
             aria-label="Exit Cook Mode"
             @click="$emit('update:modelValue', false)"
           >
-            <v-icon>mdi-close</v-icon>
+            <v-icon>{{ $miseIcons.close }}</v-icon>
           </v-btn>
           <div class="min-w-0">
             <div class="mise-cockpit__title text-truncate">
@@ -33,7 +33,7 @@
           <v-btn
             size="small"
             variant="outlined"
-            prepend-icon="mdi-timer-plus-outline"
+            :prepend-icon="$miseIcons.timerPlusOutline"
             @click="addCustomTimer(5 * 60, 'Quick 5m')"
           >
             +5m Timer
@@ -43,7 +43,7 @@
             color="primary"
             size="small"
             variant="flat"
-            prepend-icon="mdi-check"
+            :prepend-icon="$miseIcons.check"
             @click="finishCooking"
           >
             Done Cooking
@@ -160,7 +160,7 @@
                 color="primary"
                 variant="tonal"
                 size="small"
-                prepend-icon="mdi-timer-outline"
+                :prepend-icon="$miseIcons.timerOutline"
                 @click="addCustomTimer(detectedStepSeconds, `Step ${stepIdx + 1}`)"
               >
                 Start {{ formatDuration(detectedStepSeconds) }} Timer
@@ -232,7 +232,7 @@
               variant="outlined"
               size="large"
               :disabled="stepIdx <= 0"
-              prepend-icon="mdi-chevron-left"
+              :prepend-icon="$miseIcons.chevronLeft"
               @click="stepIdx = Math.max(0, stepIdx - 1)"
             >
               Previous
@@ -242,7 +242,7 @@
               color="primary"
               variant="flat"
               size="large"
-              append-icon="mdi-chevron-right"
+              :append-icon="$miseIcons.chevronRight"
               @click="stepIdx = Math.min(steps.length - 1, stepIdx + 1)"
             >
               Next Step
@@ -252,7 +252,7 @@
               color="primary"
               variant="flat"
               size="large"
-              prepend-icon="mdi-check"
+              :prepend-icon="$miseIcons.check"
               @click="finishCooking"
             >
               Finish & Close
@@ -352,7 +352,7 @@ function toggleIng(idx: number) {
 
 async function setPantryStatus(foodId: string, status: "low" | "out") {
   pantryOverrides.value = { ...pantryOverrides.value, [foodId]: status };
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   try {
     await $fetch(`/api/households/pantry/${foodId}/status`, {
       method: "PUT",
@@ -366,7 +366,7 @@ async function setPantryStatus(foodId: string, status: "low" | "out") {
 }
 
 async function restockToShoppingList(foodId: string, foodName: string) {
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   try {
     const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
     const lists = await $fetch<{ items: Array<{ id: string }> }>("/api/households/shopping/lists", {

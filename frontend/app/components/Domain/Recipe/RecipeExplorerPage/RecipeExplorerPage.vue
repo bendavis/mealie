@@ -112,7 +112,7 @@ const displayedRecipes = computed(() => {
 });
 
 async function loadWantToTry() {
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   try {
     const items = await $fetch<Array<{ recipeId: string }>>("/api/households/self/want-to-try", {
       headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,
@@ -125,7 +125,7 @@ async function loadWantToTry() {
 }
 
 async function addWantToTry(recipe: RecipeSummary) {
-  if (!recipe.slug || !recipe.id || !auth.isLoggedIn.value) return;
+  if (!recipe.slug || !recipe.id || !auth.loggedIn.value) return;
   try {
     await $fetch(`/api/households/self/recipes/${recipe.slug}/want-to-try`, {
       method: "PUT",
@@ -141,7 +141,7 @@ async function addWantToTry(recipe: RecipeSummary) {
 }
 
 async function toggleWantToTry(recipe: RecipeSummary) {
-  if (!recipe.slug || !recipe.id || !auth.isLoggedIn.value) return;
+  if (!recipe.slug || !recipe.id || !auth.loggedIn.value) return;
   const isPresent = wantToTryIds.value.has(recipe.id);
   try {
     await $fetch(`/api/households/self/recipes/${recipe.slug}/want-to-try`, {

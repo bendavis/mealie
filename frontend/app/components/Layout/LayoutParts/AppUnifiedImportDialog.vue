@@ -8,7 +8,7 @@
       <v-card-title class="d-flex align-center justify-space-between px-5 pt-4">
         <div class="d-flex align-center ga-2">
           <v-icon color="primary">
-            mdi-plus-box-outline
+            {{ $miseIcons.plusBoxOutline }}
           </v-icon>
           <span class="font-weight-bold">Import or Create Recipe</span>
         </div>
@@ -18,7 +18,7 @@
           variant="text"
           @click="$emit('update:modelValue', false)"
         >
-          <v-icon>mdi-close</v-icon>
+          <v-icon>{{ $miseIcons.close }}</v-icon>
         </v-btn>
       </v-card-title>
 
@@ -70,7 +70,7 @@
               variant="flat"
               :loading="submitting"
               :disabled="!importUrl"
-              prepend-icon="mdi-download-outline"
+              :prepend-icon="$miseIcons.downloadOutline"
               @click="submitUrl"
             >
               Import Recipe
@@ -106,7 +106,7 @@
               variant="flat"
               :loading="submitting"
               :disabled="!manualName"
-              prepend-icon="mdi-pencil-plus-outline"
+              :prepend-icon="$miseIcons.pencilPlusOutline"
               @click="submitManual"
             >
               Create & Edit
@@ -122,7 +122,7 @@
             variant="outlined"
             block
             class="justify-start"
-            prepend-icon="mdi-camera-outline"
+            :prepend-icon="$miseIcons.cameraOutline"
             :to="`/g/${groupSlug}/r/create/image`"
             @click="$emit('update:modelValue', false)"
           >
@@ -132,7 +132,7 @@
             variant="outlined"
             block
             class="justify-start"
-            prepend-icon="mdi-link-box-variant-outline"
+            :prepend-icon="$miseIcons.linkBoxVariantOutline"
             :to="`/g/${groupSlug}/r/create/url-bulk`"
             @click="$emit('update:modelValue', false)"
           >
@@ -142,7 +142,7 @@
             variant="outlined"
             block
             class="justify-start"
-            prepend-icon="mdi-code-json"
+            :prepend-icon="$miseIcons.codeJson"
             :to="`/g/${groupSlug}/r/create/html-or-json`"
             @click="$emit('update:modelValue', false)"
           >
@@ -152,7 +152,7 @@
             variant="outlined"
             block
             class="justify-start"
-            prepend-icon="mdi-folder-zip-outline"
+            :prepend-icon="$miseIcons.folderZipOutline"
             to="/group/data/migrations"
             @click="$emit('update:modelValue', false)"
           >

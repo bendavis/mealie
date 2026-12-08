@@ -14,7 +14,7 @@
             color="primary"
             size="18"
           >
-            mdi-sparkles
+            {{ $miseIcons.sparkles }}
           </v-icon>
           <span class="font-weight-bold text-body-1">Kitchen Assistant</span>
         </div>
@@ -26,7 +26,7 @@
           @click="$emit('update:modelValue', false)"
         >
           <v-icon size="18">
-            mdi-close
+            {{ $miseIcons.close }}
           </v-icon>
         </v-btn>
       </header>
@@ -103,7 +103,7 @@
           @click="toggleVoice"
         >
           <v-icon size="18">
-            {{ listening ? "mdi-microphone" : "mdi-microphone-outline" }}
+            {{ listening ? $miseIcons.microphone : $miseIcons.microphoneOutline }}
           </v-icon>
         </v-btn>
         <v-btn
@@ -116,7 +116,7 @@
           aria-label="Send message"
         >
           <v-icon size="16">
-            mdi-arrow-up
+            {{ $miseIcons.arrowUp }}
           </v-icon>
         </v-btn>
       </form>

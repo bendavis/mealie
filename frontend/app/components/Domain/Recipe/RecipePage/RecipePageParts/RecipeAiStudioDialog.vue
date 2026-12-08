@@ -8,7 +8,7 @@
       <v-card-title class="d-flex align-center justify-space-between">
         <div class="d-flex align-center ga-2">
           <v-icon color="primary">
-            mdi-sparkles
+            {{ $miseIcons.sparkles }}
           </v-icon>
           <span>AI Recipe Studio</span>
         </div>
@@ -18,7 +18,7 @@
           variant="text"
           @click="$emit('update:modelValue', false)"
         >
-          <v-icon>mdi-close</v-icon>
+          <v-icon>{{ $miseIcons.close }}</v-icon>
         </v-btn>
       </v-card-title>
 
@@ -53,7 +53,7 @@
             color="primary"
             variant="flat"
             :loading="loading"
-            prepend-icon="mdi-calculator-variant-outline"
+            :prepend-icon="$miseIcons.calculatorOutline"
             @click="runCost"
           >
             Estimate Nutrition & Cost
@@ -143,7 +143,7 @@
             variant="flat"
             :loading="loading"
             :disabled="!twistPrompt.trim()"
-            prepend-icon="mdi-source-fork"
+            :prepend-icon="$miseIcons.sourceFork"
             @click="runTwist"
           >
             Preview Twist
@@ -193,7 +193,7 @@
                 variant="flat"
                 size="small"
                 :loading="forking"
-                prepend-icon="mdi-source-fork"
+                :prepend-icon="$miseIcons.sourceFork"
                 @click="saveTwistFork"
               >
                 Save as New Recipe (Fork)
@@ -211,7 +211,7 @@
             color="primary"
             variant="flat"
             :loading="loading"
-            prepend-icon="mdi-auto-fix"
+            :prepend-icon="$miseIcons.autoFix"
             @click="runOrganize"
           >
             Analyze Recipe
@@ -248,7 +248,7 @@
                 size="small"
                 :loading="applyingOrg"
                 :disabled="organizeResult.applied"
-                prepend-icon="mdi-check"
+                :prepend-icon="$miseIcons.check"
                 @click="applyOrganize"
               >
                 {{ organizeResult.applied ? "Applied ✓" : "Apply Step Timers & Fixes" }}
@@ -284,7 +284,7 @@
               color="primary"
               variant="flat"
               :loading="loading"
-              prepend-icon="mdi-image-auto-adjust"
+              :prepend-icon="$miseIcons.imageAutoAdjust"
               @click="runPhoto"
             >
               Generate Photo with OpenAI
@@ -394,7 +394,7 @@ async function applyOrganize() {
 }
 
 async function saveTwistFork() {
-  if (!twistResult.value || !auth.isLoggedIn.value) return;
+  if (!twistResult.value || !auth.loggedIn.value) return;
   forking.value = true;
   const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
   try {

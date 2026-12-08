@@ -190,7 +190,7 @@
         </v-menu>
         <v-list-item
           class="d-none d-md-flex"
-          :prepend-icon="railCollapsed ? 'mdi-arrow-expand-right' : 'mdi-arrow-collapse-left'"
+          :prepend-icon="railCollapsed ? $miseIcons.arrowExpandRight : $miseIcons.arrowCollapseLeft"
           :title="railCollapsed ? 'Expand Rail' : 'Collapse Rail'"
           @click="toggleRailCollapsed"
         />

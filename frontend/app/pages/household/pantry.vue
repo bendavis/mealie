@@ -153,7 +153,7 @@ const saving = ref(false);
 const restockedIds = ref<Set<string>>(new Set());
 
 async function restockFood(food: IngredientFoodOut) {
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
   try {
     const lists = await $fetch<{ items: Array<{ id: string }> }>("/api/households/shopping/lists", {
@@ -181,7 +181,7 @@ function getStatus(foodId: string): "in_stock" | "low" {
 }
 
 async function loadStatuses() {
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   try {
     const res = await $fetch<{ statuses: Record<string, "in_stock" | "low"> }>("/api/households/pantry/statuses", {
       headers: auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined,

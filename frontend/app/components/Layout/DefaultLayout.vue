@@ -20,7 +20,7 @@
           variant="outlined"
           size="small"
           class="mr-1"
-          prepend-icon="mdi-sparkles"
+          :prepend-icon="$miseIcons.sparkles"
           @click="aiAssistantOpen = true"
         >
           <span class="d-none d-sm-inline">Ask AI</span>

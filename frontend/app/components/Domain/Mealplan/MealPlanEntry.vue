@@ -47,7 +47,7 @@
         :color="isCooked ? 'success' : undefined"
         :variant="isCooked ? 'tonal' : 'outlined'"
         size="small"
-        :prepend-icon="isCooked ? 'mdi-check-circle' : 'mdi-check-circle-outline'"
+        :prepend-icon="isCooked ? $miseIcons.checkCircle : $miseIcons.checkCircleOutline"
         :loading="markingCooked"
         @click="toggleCooked"
       >
@@ -145,7 +145,7 @@
           :color="isCooked ? 'success' : undefined"
           :variant="isCooked ? 'tonal' : 'outlined'"
           size="small"
-          :prepend-icon="isCooked ? 'mdi-check-circle' : 'mdi-check-circle-outline'"
+          :prepend-icon="isCooked ? $miseIcons.checkCircle : $miseIcons.checkCircleOutline"
           :loading="markingCooked"
           @click="toggleCooked"
         >

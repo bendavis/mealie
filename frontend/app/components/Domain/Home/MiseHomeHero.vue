@@ -1,6 +1,6 @@
 <template>
   <section
-    v-if="auth.isLoggedIn.value"
+    v-if="auth.loggedIn.value"
     class="mise-home-wrap"
   >
     <div class="mise-page-head">
@@ -48,7 +48,7 @@
               color="primary"
               variant="flat"
               size="small"
-              prepend-icon="mdi-chef-hat"
+              :prepend-icon="$miseIcons.chefHat"
               :to="`/g/${groupSlug}/r/${tonightMeal.recipe.slug}`"
             >
               Open & Cook
@@ -74,7 +74,7 @@
               color="primary"
               variant="flat"
               size="small"
-              prepend-icon="mdi-sparkles"
+              :prepend-icon="$miseIcons.sparkles"
               to="/household/mealplan/planner"
             >
               Plan Tonight
@@ -122,7 +122,7 @@
             variant="outlined"
             size="small"
             block
-            prepend-icon="mdi-cart-outline"
+            :prepend-icon="$miseIcons.cartOutline"
             to="/shopping-lists"
           >
             All Stores Master View
@@ -137,7 +137,7 @@
             size="13"
             color="primary"
           >
-            mdi-sparkles
+            {{ $miseIcons.sparkles }}
           </v-icon>
           KITCHEN ASSISTANT
         </div>
@@ -237,7 +237,7 @@ async function askQuickAi(text: string) {
 }
 
 async function loadHomeData() {
-  if (!auth.isLoggedIn.value) return;
+  if (!auth.loggedIn.value) return;
   const headers = auth.token.value ? { Authorization: `Bearer ${auth.token.value}` } : undefined;
 
   const [todayRes, listsRes, wttRes, pantryRes, statsRes] = await Promise.allSettled([
