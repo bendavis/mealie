@@ -18,6 +18,7 @@ from mealie.lang.providers import get_locale_provider
 from mealie.mcp.server import mcp
 from mealie.repos.all_repositories import get_repositories
 from mealie.repos.repository_factory import AllRepositories
+from mealie.schema.ai.mise_ai import AskAiProvider
 from mealie.schema.household.group_shopping_list import (
     ShoppingListCreate,
     ShoppingListItemCreate,
@@ -331,7 +332,8 @@ def create_recipe_image_upload(slug_or_id: str) -> dict:
     token = get_access_token()
     claims = (token.claims if token else None) or {}
     with _context("recipes:write") as (user, _, __):
-        upload_token = create_upload_token(recipe_id, user.id, claims["household_id"], claims["grant_id"])
+        provider = AskAiProvider(claims["ask_ai_provider"]) if "ask_ai_provider" in claims else None
+        upload_token = create_upload_token(recipe_id, user, claims.get("grant_id"), provider)
     upload_url = f"{public_base_url()}{UPLOAD_PATH}/{upload_token}"
     logger.info("MCP create_recipe_image_upload by user %s", user.id)
     return {

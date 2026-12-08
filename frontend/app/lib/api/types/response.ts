@@ -45,6 +45,10 @@ export interface SSEDataEventBase {}
 export interface SSEDataEventDone {
   slug: string;
 }
+export interface SSEDataEventDuplicate {
+  slug: string;
+  name: string;
+}
 export interface SSEDataEventMessage {
   message: string;
 }

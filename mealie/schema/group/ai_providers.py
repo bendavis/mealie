@@ -192,6 +192,7 @@ class AIProviderSettingsUpdate(MealieModel):
 
 class AIProviderSettingsOut(AIProviderSettingsUpdate, MealieOutModel):
     providers: list[AIProviderSummary]
+    jev_configured: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 

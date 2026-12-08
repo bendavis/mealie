@@ -62,6 +62,12 @@ def override_get_db():
 
 
 @fixture(scope="session")
+def mcp_client():
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        yield client
+
+
+@fixture(scope="session")
 def api_client():
     app.dependency_overrides[generate_session] = override_get_db
 

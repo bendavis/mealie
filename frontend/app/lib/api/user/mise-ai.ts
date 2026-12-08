@@ -1,3 +1,5 @@
+import type { AiChatState } from "~/lib/api/types/ai";
+
 export interface AiScreenContext {
   view?: string;
   routeName?: string;
@@ -69,6 +71,19 @@ export function useMiseAiApi() {
   }
 
   return {
+    chatState() {
+      return $fetch<AiChatState>("/api/ai/chat", { headers: headers() });
+    },
+    resetChat() {
+      return $fetch("/api/ai/chat", { method: "DELETE", headers: headers() });
+    },
+    answerChatPermission(id: string, allow: boolean) {
+      return $fetch(`/api/ai/chat/permissions/${encodeURIComponent(id)}`, {
+        method: "POST",
+        body: { allow },
+        headers: headers(),
+      });
+    },
     chat(message: string, screenContext?: AiScreenContext) {
       return $fetch<AiChatResponse>("/api/ai/chat", {
         method: "POST",

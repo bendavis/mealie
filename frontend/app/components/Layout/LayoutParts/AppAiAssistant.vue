@@ -18,17 +18,28 @@
           </v-icon>
           <span class="font-weight-bold text-body-1">Kitchen Assistant</span>
         </div>
-        <v-btn
-          icon
-          size="x-small"
-          variant="text"
-          aria-label="Close Kitchen Assistant"
-          @click="$emit('update:modelValue', false)"
-        >
-          <v-icon size="18">
-            {{ $miseIcons.close }}
-          </v-icon>
-        </v-btn>
+        <div class="d-flex align-center ga-1">
+          <v-btn
+            size="small"
+            variant="text"
+            :disabled="busy || sending || resetting"
+            :loading="resetting"
+            @click="resetChat"
+          >
+            {{ $t("settings.ask-ai.new-chat") }}
+          </v-btn>
+          <v-btn
+            icon
+            size="x-small"
+            variant="text"
+            aria-label="Close Kitchen Assistant"
+            @click="$emit('update:modelValue', false)"
+          >
+            <v-icon size="18">
+              {{ $miseIcons.close }}
+            </v-icon>
+          </v-btn>
+        </div>
       </header>
 
       <!-- Auto Screen Context Pill -->
@@ -74,12 +85,28 @@
         </div>
 
         <div
-          v-if="sending"
+          v-if="sending || busy"
           class="mise-ai-msg mise-ai-msg--assistant"
         >
           <span class="text-caption text-medium-emphasis">Thinking...</span>
         </div>
       </div>
+
+      <v-alert v-if="chatError" type="error" density="compact" class="mx-3 my-2" role="alert">
+        {{ chatError }}
+      </v-alert>
+      <v-alert v-if="permission" type="info" density="compact" class="mx-3 my-2" role="status">
+        {{ $t(permission.kind === "mcp" ? "settings.ask-ai.permission-mcp" : "settings.ask-ai.permission-web-search",
+              [permission.title]) }}
+        <div class="d-flex ga-2 mt-2">
+          <v-btn size="small" :disabled="answering" @click="answerPermission(true)">
+            {{ $t("settings.ask-ai.allow-once") }}
+          </v-btn>
+          <v-btn size="small" variant="text" :disabled="answering" @click="answerPermission(false)">
+            {{ $t("settings.ask-ai.deny") }}
+          </v-btn>
+        </div>
+      </v-alert>
 
       <!-- Composer -->
       <form
@@ -91,7 +118,7 @@
           type="text"
           class="mise-ai-input"
           placeholder="Ask about recipes, pantry, or meal plan..."
-          :disabled="sending"
+          :disabled="sending || busy || resetting"
         >
         <v-btn
           v-if="speechSupported"
@@ -112,7 +139,7 @@
           color="primary"
           variant="flat"
           type="submit"
-          :disabled="!draft.trim() || sending"
+          :disabled="!draft.trim() || sending || busy || resetting"
           aria-label="Send message"
         >
           <v-icon size="16">
@@ -125,13 +152,15 @@
 </template>
 
 <script setup lang="ts">
+import { useIntervalFn } from "@vueuse/core";
+import type { AiChatMessage, AiChatPermission, AskAiProvider } from "~/lib/api/types/ai";
 import { useMiseAiApi } from "~/lib/api/user/mise-ai";
 
 interface Props {
   modelValue: boolean;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const emit = defineEmits<{
   "update:modelValue": [val: boolean];
@@ -139,12 +168,95 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const aiApi = useMiseAiApi();
+const i18n = useI18n();
 
 const draft = ref("");
 const sending = ref(false);
 const listening = ref(false);
 const messagesEl = ref<HTMLElement | null>(null);
-const messages = ref<Array<{ role: "user" | "assistant"; text: string }>>([]);
+const messages = ref<AiChatMessage[]>([]);
+const provider = ref<AskAiProvider>("api");
+const permission = ref<AiChatPermission | null>(null);
+const busy = ref(false);
+const resetting = ref(false);
+const answering = ref(false);
+const chatError = ref("");
+let stateRequest = 0;
+let answeredPermission: string | undefined;
+
+async function refreshChat() {
+  const request = ++stateRequest;
+  try {
+    const state = await aiApi.chatState();
+    if (request !== stateRequest || resetting.value) return;
+    busy.value = state.busy;
+    permission.value = state.permission?.id === answeredPermission ? null : state.permission;
+    if (!sending.value && (state.provider !== "api" || provider.value !== state.provider)) {
+      const messageCount = messages.value.length;
+      messages.value = state.messages;
+      if (messageCount !== state.messages.length) {
+        await nextTick();
+        scrollToBottom();
+      }
+    }
+    provider.value = state.provider;
+  }
+  catch {
+    // A later poll or chat request can recover after the connection returns.
+  }
+}
+
+const { pause: pauseChatPoll, resume: resumeChatPoll } = useIntervalFn(
+  () => refreshChat(), 1500, { immediate: false },
+);
+
+watch(() => props.modelValue, (open) => {
+  if (open) {
+    void refreshChat();
+    resumeChatPoll();
+  }
+  else {
+    pauseChatPoll();
+  }
+});
+
+async function resetChat() {
+  if (busy.value || sending.value || resetting.value) return;
+  resetting.value = true;
+  chatError.value = "";
+  try {
+    ++stateRequest;
+    await aiApi.resetChat();
+    messages.value = [];
+    draft.value = "";
+    permission.value = null;
+  }
+  catch {
+    chatError.value = i18n.t("settings.ask-ai.reset-error");
+  }
+  finally {
+    resetting.value = false;
+  }
+}
+
+async function answerPermission(allow: boolean) {
+  if (!permission.value || answering.value) return;
+  const id = permission.value.id;
+  answering.value = true;
+  chatError.value = "";
+  try {
+    await aiApi.answerChatPermission(id, allow);
+    answeredPermission = id;
+    if (permission.value?.id === id) permission.value = null;
+  }
+  catch {
+    chatError.value = i18n.t("settings.ask-ai.permission-error");
+    await refreshChat();
+  }
+  finally {
+    answering.value = false;
+  }
+}
 
 const speechSupported = computed(() => {
   if (typeof window === "undefined") return false;
@@ -192,7 +304,8 @@ const starterPrompts = [
 
 async function sendMessage(text: string) {
   const clean = text.trim();
-  if (!clean || sending.value) return;
+  if (!clean || sending.value || busy.value || resetting.value) return;
+  chatError.value = "";
   messages.value.push({ role: "user", text: clean });
   draft.value = "";
   sending.value = true;
@@ -203,14 +316,14 @@ async function sendMessage(text: string) {
     const res = await aiApi.chat(clean, screenContext.value);
     messages.value.push({ role: "assistant", text: res.reply });
   }
-  catch {
-    messages.value.push({
-      role: "assistant",
-      text: "Sorry, I couldn't reach the Kitchen Assistant right now. Check your connection or AI Provider settings.",
-    });
+  catch (error) {
+    const detail = (error as { data?: { detail?: unknown } }).data?.detail;
+    chatError.value = typeof detail === "string" ? detail : i18n.t("settings.ask-ai.chat-error");
+    draft.value = clean;
   }
   finally {
     sending.value = false;
+    await refreshChat();
     await nextTick();
     scrollToBottom();
   }
