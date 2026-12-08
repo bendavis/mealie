@@ -16,7 +16,7 @@ AGY_SETTINGS = {
     "permissions": {"deny": ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)"]},
 }
 COMMANDS = {
-    "claude": ("claude-agent-acp",),
+    "claude": ("claude-agent-acp", "--hide-claude-auth"),
     "codex": ("codex-acp",),
     "agy": (
         "agy",
@@ -28,7 +28,7 @@ COMMANDS = {
     ),
 }
 LOGIN_COMMANDS = {
-    "claude": ("claude-agent-acp", "--cli", "auth", "login", "--claudeai"),
+    "claude": ("claude-agent-acp", "--cli", "auth", "login", "--console"),
     "codex": ("codex-acp", "cli", "login", "--device-auth"),
     "agy": ("agy", "acp", "--login"),
 }

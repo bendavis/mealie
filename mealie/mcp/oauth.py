@@ -14,6 +14,7 @@ import socket
 import time
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit, urlunsplit
+from uuid import UUID
 
 import anyio.to_thread
 import httpx
@@ -44,7 +45,8 @@ from mealie.db.models.server.mcp import (
     McpToken,
 )
 from mealie.db.models.users.users import User
-from mealie.schema.ai.mise_ai import AskAiProvider
+from mealie.schema.ai.mise_ai import AskAiProvider, McpSettingRequest
+from mealie.schema.user import PrivateUser
 
 SCOPES = (
     "profile:read",
@@ -172,19 +174,36 @@ def ask_ai_provider(session: Session) -> AskAiProvider:
     return AskAiProvider(row.ask_ai_provider) if row else AskAiProvider.api
 
 
-def set_mcp_enabled(session: Session, enabled: bool | None, ask_ai: AskAiProvider | None = None) -> None:
+def ask_ai_provider_for_user(session: Session, user_id: UUID, household_id: UUID) -> AskAiProvider:
+    row = session.get(McpSetting, 1)
+    if row is None or row.acp_owner_id is None or row.acp_household_id is None:
+        return AskAiProvider.api
+    allowed = user_id == row.acp_owner_id if row.acp_owner_only else household_id == row.acp_household_id
+    return AskAiProvider(row.ask_ai_provider) if allowed else AskAiProvider.api
+
+
+def save_mcp_settings(session: Session, data: McpSettingRequest, actor: PrivateUser) -> None:
     row = session.get(McpSetting, 1)
     if row is None:
-        row = McpSetting(id=1, enabled=False)
+        row = McpSetting(id=1, enabled=False, ask_ai_provider=AskAiProvider.api.value)
         session.add(row)
-    if row.enabled and enabled is False:
+    if row.enabled and data.enabled is False:
         now = utcnow()
         session.query(McpGrant).filter(McpGrant.revoked_at.is_(None)).update({McpGrant.revoked_at: now})
         session.query(McpToken).filter(McpToken.revoked_at.is_(None)).update({McpToken.revoked_at: now})
-    if enabled is not None:
-        row.enabled = enabled
-    if ask_ai is not None:
-        row.ask_ai_provider = ask_ai.value
+    if data.enabled is not None:
+        row.enabled = data.enabled
+    if data.ask_ai_provider is not None:
+        row.ask_ai_provider = data.ask_ai_provider.value
+    if data.acp_owner_only is not None:
+        row.acp_owner_only = data.acp_owner_only
+    if (
+        row.ask_ai_provider != AskAiProvider.api
+        and (data.ask_ai_provider is not None or data.acp_owner_only is not None)
+        and (row.acp_owner_id is None or row.acp_household_id is None)
+    ):
+        row.acp_owner_id = actor.id
+        row.acp_household_id = actor.household_id
     session.commit()
 
 

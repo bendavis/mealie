@@ -20,7 +20,7 @@ from mealie.db.db_setup import session_context
 from mealie.db.models.server.mcp import McpGrant
 from mealie.db.models.users.users import User
 from mealie.lang.providers import get_locale_provider
-from mealie.mcp.oauth import _active_user, ask_ai_provider, mcp_enabled
+from mealie.mcp.oauth import _active_user, ask_ai_provider_for_user, mcp_enabled
 from mealie.pkgs import img
 from mealie.repos.all_repositories import get_repositories
 from mealie.schema.ai.mise_ai import AskAiProvider
@@ -83,11 +83,11 @@ def _claim_nonce(nonce: str) -> bool:
 
 
 def _upload_user(session: Session, payload: dict[str, Any]) -> User | None:
-    provider = ask_ai_provider(session) if payload.get("a") else AskAiProvider.api
-    if provider != AskAiProvider.api:
-        if provider != payload["a"]:
+    if payload.get("a"):
+        user_id = UUID(payload["u"])
+        if ask_ai_provider_for_user(session, user_id, UUID(payload["h"])) != payload["a"]:
             return None
-        user = session.get(User, UUID(payload["u"]))
+        user = session.get(User, user_id)
         if not user or user.locked_at or str(user.household_id) != payload["h"]:
             return None
         valid_after = user.tokens_valid_after.isoformat() if user.tokens_valid_after else None

@@ -16,7 +16,14 @@ from sqlalchemy.orm import Session
 
 from mealie.core.dependencies import get_admin_user, get_current_user
 from mealie.db.db_setup import generate_session
-from mealie.db.models.server.mcp import McpAuthorizationCode, McpAuthorizationRequest, McpClient, McpGrant, McpToken
+from mealie.db.models.server.mcp import (
+    McpAuthorizationCode,
+    McpAuthorizationRequest,
+    McpClient,
+    McpGrant,
+    McpSetting,
+    McpToken,
+)
 from mealie.mcp.oauth import (
     CODE_LIFETIME,
     SCOPES,
@@ -26,7 +33,7 @@ from mealie.mcp.oauth import (
     mcp_enabled,
     mcp_url,
     public_base_url,
-    set_mcp_enabled,
+    save_mcp_settings,
     utcnow,
     validate_enablement_url,
 )
@@ -249,11 +256,14 @@ def _admin_mcp_settings(session: Session) -> McpSettingResponse:
         url = None
         error = str(exc)
     provider = ask_ai_provider(session)
+    row = session.get(McpSetting, 1)
     return McpSettingResponse(
         enabled=mcp_enabled(session),
         url=url,
         configuration_error=error,
         ask_ai_provider=provider,
+        acp_owner_only=bool(row and row.acp_owner_only),
+        acp_scope_configured=bool(row and row.acp_owner_id is not None and row.acp_household_id is not None),
         acp_status=ask_ai_acp.agent_status(provider),
         acp_configuration_error=configuration_error(provider),
     )
@@ -277,7 +287,7 @@ def update_admin_mcp_settings(
             raise HTTPException(400, str(exc)) from exc
     if data.ask_ai_provider is not None and (error := configuration_error(data.ask_ai_provider)):
         raise HTTPException(400, error)
-    set_mcp_enabled(session, data.enabled, data.ask_ai_provider)
+    save_mcp_settings(session, data, user)
     if data.enabled is not None:
         logger.info("MCP feature %s by administrator %s", "enabled" if data.enabled else "disabled", user.id)
     return _admin_mcp_settings(session)

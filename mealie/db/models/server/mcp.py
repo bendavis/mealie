@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from mealie.db.models._model_base import SqlAlchemyBase
@@ -13,6 +13,9 @@ class McpSetting(SqlAlchemyBase):
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ask_ai_provider: Mapped[str] = mapped_column(String(16), nullable=False, server_default="api", default="api")
+    acp_owner_only: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=false(), default=False)
+    acp_owner_id: Mapped[UUID | None] = mapped_column(GUID)
+    acp_household_id: Mapped[UUID | None] = mapped_column(GUID)
 
 
 class AskAiConversation(SqlAlchemyBase):

@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 from pytest import MonkeyPatch, fixture
 
 from mealie.core.config import get_app_settings
+from mealie.schema.ai.mise_ai import AiChatRequest, AiChatResponse
 from mealie.services.ai import ask_ai_acp
+from mealie.services.ai.mise_ai_service import MiseAiService
 from tests.utils import TestUser, api_routes
 
 CHAT = api_routes.ai_chat
@@ -23,10 +25,16 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
         f"#!{sys.executable}\n"
         + dedent("""
         import json
+        import os
         import sys
         import urllib.request
         import uuid
         from pathlib import Path
+
+        assert "ANTHROPIC_API_KEY" not in os.environ
+        assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
+        assert "OPENAI_API_KEY" not in os.environ
+        assert "GOOGLE_API_KEY" not in os.environ
 
         sessions = {}
 
@@ -78,6 +86,7 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
             if method == "initialize":
                 result = {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"resume": {}}}}
             elif method in ("session/new", "session/resume"):
+                assert Path.cwd() == Path(params["cwd"])
                 server, = params["mcpServers"]
                 assert server["name"] == "mealie"
                 session_id = params["sessionId"] if method == "session/resume" else str(uuid.uuid4())
@@ -112,29 +121,50 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(ask_ai_acp, "PRODUCTION", False)
     monkeypatch.setattr(get_app_settings(), "ACP_HOME", tmp_path / "agent-data")
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin:{os.environ['PATH']}")
+    for variable in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setenv(variable, "test-value-do-not-forward")
 
 
 def test_ask_ai_acp_permission_scope_restart_and_reset(
-    fake_acp: None, admin_token: dict[str, str], unique_user: TestUser, mcp_client: TestClient
+    fake_acp: None,
+    admin_token: dict[str, str],
+    user_token: dict[str, str],
+    unique_user: TestUser,
+    mcp_client: TestClient,
+    monkeypatch: MonkeyPatch,
 ) -> None:
+    async def api_reply(_: MiseAiService, req: AiChatRequest) -> AiChatResponse:
+        return AiChatResponse(reply=f"API: {req.message}")
+
     client = mcp_client
-    settings = client.put(SETTINGS, headers=admin_token, json={"enabled": False, "ask_ai_provider": "codex"})
+    monkeypatch.setattr(MiseAiService, "chat", api_reply)
+    settings = client.put(
+        SETTINGS, headers=admin_token, json={"enabled": False, "ask_ai_provider": "codex", "acp_owner_only": False}
+    )
     assert settings.status_code == 200, settings.text
+    assert settings.json()["acp_scope_configured"]
+    assert not settings.json()["acp_owner_only"]
     try:
-        assert client.get("/mcp", headers=unique_user.token).status_code == 404
+        assert client.get("/mcp", headers=user_token).status_code == 404
         assert client.put(SETTINGS, headers=unique_user.token, json={"ask_ai_provider": "api"}).status_code == 403
-        assert client.get(CHAT, headers=unique_user.token).json()["messages"] == []
+        assert client.get(CHAT, headers=unique_user.token).json()["provider"] == "api"
+        assert client.get(CHAT, headers=user_token).json()["provider"] == "codex"
+        other_chat = client.post(CHAT, headers=unique_user.token, json={"message": "Hello"})
+        assert other_chat.status_code == 200
+        assert other_chat.json()["reply"] == "API: Hello"
+        member_id = client.get(api_routes.users_self, headers=user_token).json()["id"]
+        assert client.get(CHAT, headers=user_token).json()["messages"] == []
         with ThreadPoolExecutor(max_workers=1) as pool:
-            send = pool.submit(client.post, CHAT, headers=unique_user.token, json={"message": "Ask for permission"})
+            send = pool.submit(client.post, CHAT, headers=user_token, json={"message": "Ask for permission"})
             deadline = monotonic() + 10
             while monotonic() < deadline and not send.done():
-                permission = client.get(CHAT, headers=unique_user.token).json()["permission"]
+                permission = client.get(CHAT, headers=user_token).json()["permission"]
                 if permission:
                     assert permission["kind"] == "mcp"
                     assert client.get(CHAT, headers=admin_token).json()["permission"] is None
                     url = api_routes.ai_chat_permissions_permission_id(permission["id"])
                     assert client.post(url, headers=admin_token, json={"allow": True}).status_code == 404
-                    assert client.post(url, headers=unique_user.token, json={"allow": True}).status_code == 204
+                    assert client.post(url, headers=user_token, json={"allow": True}).status_code == 204
                     break
                 sleep(0.05)
             else:
@@ -143,20 +173,30 @@ def test_ask_ai_acp_permission_scope_restart_and_reset(
 
             response = send.result(timeout=10)
             assert response.status_code == 200, response.text
-            assert response.json()["reply"] == f"{unique_user.user_id} turn 1"
+            assert response.json()["reply"] == f"{member_id} turn 1"
 
         restart = client.post(api_routes.admin_mcp_ask_ai_restart, headers=admin_token)
         assert restart.json()["acp_status"] == "running"
-        followup = client.post(CHAT, headers=unique_user.token, json={"message": "Follow up"})
+        followup = client.post(CHAT, headers=user_token, json={"message": "Follow up"})
         assert followup.status_code == 200, followup.text
-        assert followup.json()["reply"] == f"{unique_user.user_id} turn 2"
-        assert len(client.get(CHAT, headers=unique_user.token).json()["messages"]) == 4
+        assert followup.json()["reply"] == f"{member_id} turn 2"
+        assert len(client.get(CHAT, headers=user_token).json()["messages"]) == 4
         assert client.get(CHAT, headers=admin_token).json()["messages"] == []
 
-        assert client.delete(CHAT, headers=unique_user.token).status_code == 204
-        assert client.get(CHAT, headers=unique_user.token).json()["messages"] == []
-        new_chat = client.post(CHAT, headers=unique_user.token, json={"message": "Hello"})
-        assert new_chat.json()["reply"] == f"{unique_user.user_id} turn 1"
+        settings = client.put(SETTINGS, headers=admin_token, json={"acp_owner_only": True})
+        assert settings.status_code == 200 and settings.json()["acp_owner_only"]
+        assert client.get(CHAT, headers=admin_token).json()["provider"] == "codex"
+        assert client.get(CHAT, headers=user_token).json()["provider"] == "api"
+        assert client.get(CHAT, headers=unique_user.token).json()["provider"] == "api"
+        assert client.post(CHAT, headers=user_token, json={"message": "Hello"}).json()["reply"] == "API: Hello"
+
+        settings = client.put(SETTINGS, headers=admin_token, json={"acp_owner_only": False})
+        assert settings.status_code == 200 and not settings.json()["acp_owner_only"]
+        assert client.delete(CHAT, headers=user_token).status_code == 204
+        assert client.get(CHAT, headers=user_token).json()["messages"] == []
+        new_chat = client.post(CHAT, headers=user_token, json={"message": "Hello"})
+        assert new_chat.json()["reply"] == f"{member_id} turn 1"
     finally:
-        client.delete(CHAT, headers=unique_user.token)
+        client.put(SETTINGS, headers=admin_token, json={"acp_owner_only": False})
+        client.delete(CHAT, headers=user_token)
         client.put(SETTINGS, headers=admin_token, json={"ask_ai_provider": "api"})
