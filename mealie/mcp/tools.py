@@ -27,6 +27,7 @@ from mealie.schema.household.group_shopping_list import (
 from mealie.schema.household.household import HouseholdOut
 from mealie.schema.meal_plan.new_meal import PlanEntrySave, PlanEntryType
 from mealie.schema.recipe.recipe import RecipeCreate, RecipeDraft, RecipeSummary
+from mealie.schema.recipe.recipe_nutrition import Nutrition
 from mealie.schema.response.pagination import PaginationQuery
 from mealie.schema.user import PrivateUser
 from mealie.services.household_services.shopping_lists import ShoppingListService
@@ -39,6 +40,7 @@ TOOL_SCOPES = {
     "get_recipe": "recipes:read",
     "create_recipe": "recipes:write",
     "update_recipe": "recipes:write",
+    "update_recipe_nutrition": "recipes:write",
     "create_recipe_image_upload": "recipes:write",
     "set_recipe_image_from_url": "recipes:write",
     "list_meal_plan": "mealplans:read",
@@ -124,20 +126,38 @@ def get_profile() -> McpProfile:
         return McpProfile(id=str(user.id), name=user.full_name, email=user.email, nickname=user.household)
 
 
-@mcp.tool(description="Search recipes in the connected household.", annotations=READ, meta=_tool_meta("search_recipes"))
-def search_recipes(search: str = "", page: int = 1, per_page: int = 25) -> dict:
+@mcp.tool(
+    description=(
+        "Search recipes in the connected household. Set missing_nutrition=True to find recipes "
+        "missing calories/protein."
+    ),
+    annotations=READ,
+    meta=_tool_meta("search_recipes"),
+)
+def search_recipes(
+    search: str = "",
+    page: int = 1,
+    per_page: int = 25,
+    missing_nutrition: bool = False,
+) -> dict:
     from mealie.mcp.oauth import public_base_url
 
     with _context("recipes:read") as (user, repos, _):
         found = repos.recipes.by_user(user.id).page_all(
             _page(page, per_page), override=RecipeSummary, search=search or None
         )
+        items = found.items
+        if missing_nutrition:
+            items = [
+                r
+                for r in items
+                if not r.nutrition
+                or (not (r.nutrition.calories or "").strip() and not (r.nutrition.protein_content or "").strip())
+            ]
         return {
             "page": found.page,
-            "total": found.total,
-            "items": [
-                _summary(recipe, f"{public_base_url()}/g/{user.group_slug}/r/{recipe.slug}") for recipe in found.items
-            ],
+            "total": len(items) if missing_nutrition else found.total,
+            "items": [_summary(recipe, f"{public_base_url()}/g/{user.group_slug}/r/{recipe.slug}") for recipe in items],
         }
 
 
@@ -182,13 +202,18 @@ def create_recipe(name: str) -> dict:
 
 
 @mcp.tool(
-    description="Change a recipe's name or description where the connected user may edit it.",
+    description="Change a recipe's name, description, or nutrition where the connected user may edit it.",
     annotations=UPDATE,
     meta=_tool_meta("update_recipe"),
 )
-def update_recipe(slug_or_id: str, name: str | None = None, description: str | None = None) -> dict:
-    if name is None and description is None:
-        raise ValueError("Provide a name or description")
+def update_recipe(
+    slug_or_id: str,
+    name: str | None = None,
+    description: str | None = None,
+    nutrition: dict[str, str | int | float | None] | None = None,
+) -> dict:
+    if name is None and description is None and nutrition is None:
+        raise ValueError("Provide a name, description, or nutrition")
     if name is not None and (not name.strip() or len(name) > 250):
         raise ValueError("Recipe name must be 1 to 250 characters")
     with _context("recipes:write") as (user, repos, household):
@@ -201,9 +226,79 @@ def update_recipe(slug_or_id: str, name: str | None = None, description: str | N
             changes["name"] = name.strip()
         if description is not None:
             changes["description"] = description
+        if nutrition is not None:
+            current_nut = existing.nutrition.model_dump(by_alias=False) if existing.nutrition else {}
+            parsed_patch = Nutrition.model_validate(nutrition).model_dump(by_alias=False, exclude_unset=True)
+            changes["nutrition"] = Nutrition.model_validate({**current_nut, **parsed_patch})
         updated = service.update_one(existing.slug, RecipeDraft.model_validate({**existing.model_dump(), **changes}))
         logger.info("MCP update_recipe by user %s", user.id)
-        return {"id": str(updated.id), "slug": updated.slug, "name": updated.name}
+        return {
+            "id": str(updated.id),
+            "slug": updated.slug,
+            "name": updated.name,
+            "nutrition": updated.nutrition.model_dump(by_alias=True) if updated.nutrition else None,
+        }
+
+
+@mcp.tool(
+    description=(
+        "Update per-serving nutrition facts on a recipe. Only provided fields are updated; "
+        "omit fields to leave existing values untouched."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("update_recipe_nutrition"),
+)
+def update_recipe_nutrition(
+    slug_or_id: str,
+    calories: str | int | float | None = None,
+    protein_content: str | int | float | None = None,
+    carbohydrate_content: str | int | float | None = None,
+    fat_content: str | int | float | None = None,
+    saturated_fat_content: str | int | float | None = None,
+    unsaturated_fat_content: str | int | float | None = None,
+    trans_fat_content: str | int | float | None = None,
+    fiber_content: str | int | float | None = None,
+    sugar_content: str | int | float | None = None,
+    sodium_content: str | int | float | None = None,
+    cholesterol_content: str | int | float | None = None,
+) -> dict:
+    patch: dict[str, str | int | float | None] = {}
+    for key, val in {
+        "calories": calories,
+        "protein_content": protein_content,
+        "carbohydrate_content": carbohydrate_content,
+        "fat_content": fat_content,
+        "saturated_fat_content": saturated_fat_content,
+        "unsaturated_fat_content": unsaturated_fat_content,
+        "trans_fat_content": trans_fat_content,
+        "fiber_content": fiber_content,
+        "sugar_content": sugar_content,
+        "sodium_content": sodium_content,
+        "cholesterol_content": cholesterol_content,
+    }.items():
+        if val is not None:
+            patch[key] = str(val)
+    if not patch:
+        raise ValueError("Provide at least one nutrition field to update")
+
+    with _context("recipes:write") as (user, repos, household):
+        service = RecipeService(repos, user, household, get_locale_provider("en-US"))
+        existing = service.get_one(slug_or_id)
+        if not repos.recipes.get_one(existing.id, "id"):
+            raise ValueError("Recipe not found in this household")
+        current_nut = existing.nutrition.model_dump(by_alias=False) if existing.nutrition else {}
+        merged = Nutrition.model_validate({**current_nut, **patch})
+        updated = service.update_one(
+            existing.slug,
+            RecipeDraft.model_validate({**existing.model_dump(), "nutrition": merged}),
+        )
+        logger.info("MCP update_recipe_nutrition by user %s", user.id)
+        return {
+            "id": str(updated.id),
+            "slug": updated.slug,
+            "name": updated.name,
+            "nutrition": updated.nutrition.model_dump(by_alias=True) if updated.nutrition else None,
+        }
 
 
 def _editable_recipe(slug_or_id: str) -> tuple[str, UUID]:
