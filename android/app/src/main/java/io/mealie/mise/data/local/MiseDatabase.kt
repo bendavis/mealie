@@ -138,6 +138,12 @@ interface MiseDao {
     @Query("UPDATE cached_meal_plans SET cooked = :cooked WHERE id = :id")
     suspend fun setMealPlanCookedLocal(id: Int, cooked: Boolean)
 
+    @Query("UPDATE cached_meal_plans SET date = :date WHERE id = :id")
+    suspend fun setMealPlanDateLocal(id: Int, date: String)
+
+    @Query("DELETE FROM cached_meal_plans WHERE date >= :startIso AND date <= :endIso")
+    suspend fun deleteMealPlansBetween(startIso: String, endIso: String)
+
     @Query("SELECT * FROM cached_pantry ORDER BY status DESC, name ASC")
     fun observePantry(): Flow<List<CachedPantryEntity>>
 
