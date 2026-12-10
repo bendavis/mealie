@@ -1,8 +1,12 @@
 package io.mealie.mise.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +20,6 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,9 +27,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,6 +51,7 @@ import io.mealie.mise.ui.screens.MoreSection
 import io.mealie.mise.ui.screens.PlanScreen
 import io.mealie.mise.ui.screens.RecipeDetailScreen
 import io.mealie.mise.ui.screens.RecipesScreen
+import io.mealie.mise.ui.theme.MiseCard
 
 private enum class MiseTab(val label: String) {
     Home("Home"),
@@ -71,147 +78,215 @@ fun MiseApp(
     val activeRecipe by viewModel.activeRecipe.collectAsState()
     val loadingDetail by viewModel.loadingDetail.collectAsState()
 
-    if (activeRecipe != null || loadingDetail) {
-        RecipeDetailScreen(
-            recipe = activeRecipe,
-            loading = loadingDetail,
-            viewModel = viewModel,
-            onBack = { viewModel.closeRecipe() },
-        )
-        return
-    }
-
     val tabs = MiseTab.entries
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "M/ ${tabs[selectedTab].label}",
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                actions = {
-                    IconButton(onClick = {
-                        moreSection = MoreSection.AskAi
-                        selectedTab = 4
-                    }) {
-                        Icon(
-                            Icons.Outlined.AutoAwesome,
-                            contentDescription = "Ask AI",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(onClick = { viewModel.syncNow() }, enabled = !syncing) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                tabs.forEachIndexed { idx, tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        icon = {
-                            val icon = when (tab) {
-                                MiseTab.Home -> Icons.Outlined.Home
-                                MiseTab.Recipes -> Icons.AutoMirrored.Outlined.MenuBook
-                                MiseTab.Plan -> Icons.Outlined.CalendarMonth
-                                MiseTab.Lists -> Icons.Outlined.ShoppingCart
-                                MiseTab.More -> Icons.Outlined.MoreHoriz
-                            }
-                            Icon(icon, contentDescription = tab.label)
-                        },
-                        label = { Text(tab.label) },
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (downloadProgress != null) {
-                val (done, total) = downloadProgress!!
-                LinearProgressIndicator(
-                    progress = { if (total > 0) done.toFloat() / total.toFloat() else 0f },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else if (syncing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isExpanded = maxWidth >= 600.dp
 
-            if (!importBanner.isNullOrBlank()) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+        // On folded phone (or when opening a recipe from Home/Plan/Timeline), show full-screen Recipe Detail.
+        // On unfolded Z Fold while on the Recipes tab, show true Master-Detail split pane below!
+        val showFullScreenDetail = (activeRecipe != null || loadingDetail) && !(isExpanded && tabs[selectedTab] == MiseTab.Recipes)
+        if (showFullScreenDetail) {
+            RecipeDetailScreen(
+                recipe = activeRecipe,
+                loading = loadingDetail,
+                viewModel = viewModel,
+                isExpanded = isExpanded,
+                onBack = { viewModel.closeRecipe() },
+            )
+            return@BoxWithConstraints
+        }
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
                         Text(
-                            text = "Shared Recipe URL Detected",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = "M/ ${tabs[selectedTab].label}",
+                            fontWeight = FontWeight.Bold,
                         )
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            moreSection = MoreSection.AskAi
+                            selectedTab = 4
+                        }) {
+                            Icon(
+                                Icons.Outlined.AutoAwesome,
+                                contentDescription = "Ask AI",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        IconButton(onClick = { viewModel.syncNow() }, enabled = !syncing) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (!isExpanded) {
+                    NavigationBar {
+                        tabs.forEachIndexed { idx, tab ->
+                            NavigationBarItem(
+                                selected = selectedTab == idx,
+                                onClick = { selectedTab = idx },
+                                icon = { TabIcon(tab) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                // Foldable Z Fold Left Navigation Rail (1:1 with Mise Web sidebar!)
+                if (isExpanded) {
+                    NavigationRail {
+                        tabs.forEachIndexed { idx, tab ->
+                            NavigationRailItem(
+                                selected = selectedTab == idx,
+                                onClick = { selectedTab = idx },
+                                icon = { TabIcon(tab) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
+                    VerticalDivider()
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (downloadProgress != null) {
+                        val (done, total) = downloadProgress!!
+                        LinearProgressIndicator(
+                            progress = { if (total > 0) done.toFloat() / total.toFloat() else 0f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (syncing) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+
+                    if (!importBanner.isNullOrBlank()) {
+                        MiseCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Shared Recipe URL Detected",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = importBanner.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    viewModel.importUrl(importBanner.orEmpty())
+                                    importBanner = null
+                                },
+                            ) {
+                                Text("Import to Mealie")
+                            }
+                        }
+                    }
+
+                    if (statusMsg.isNotBlank()) {
                         Text(
-                            text = importBanner.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
+                            text = statusMsg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = {
-                                viewModel.importUrl(importBanner.orEmpty())
-                                importBanner = null
-                            },
-                        ) {
-                            Text("Import to Mealie")
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (tabs[selectedTab]) {
+                            MiseTab.Home -> HomeScreen(
+                                viewModel = viewModel,
+                                isExpanded = isExpanded,
+                                onOpenPlan = { selectedTab = 2 },
+                                onOpenLists = { store ->
+                                    listsStoreFilter = store
+                                    selectedTab = 3
+                                },
+                                onOpenPantry = {
+                                    moreSection = MoreSection.Pantry
+                                    selectedTab = 4
+                                },
+                                onOpenTimeline = {
+                                    moreSection = MoreSection.Timeline
+                                    selectedTab = 4
+                                },
+                                onOpenSettings = {
+                                    moreSection = MoreSection.Settings
+                                    selectedTab = 4
+                                },
+                            )
+
+                            MiseTab.Recipes -> {
+                                if (isExpanded && (activeRecipe != null || loadingDetail)) {
+                                    // True Foldable Master-Detail Split Pane!
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(modifier = Modifier.weight(0.95f).fillMaxHeight()) {
+                                            RecipesScreen(
+                                                viewModel = viewModel,
+                                                isExpanded = false,
+                                                onOpenPlan = { selectedTab = 2 },
+                                            )
+                                        }
+                                        VerticalDivider()
+                                        Box(modifier = Modifier.weight(1.05f).fillMaxHeight()) {
+                                            RecipeDetailScreen(
+                                                recipe = activeRecipe,
+                                                loading = loadingDetail,
+                                                viewModel = viewModel,
+                                                isExpanded = false,
+                                                onBack = { viewModel.closeRecipe() },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    RecipesScreen(
+                                        viewModel = viewModel,
+                                        isExpanded = isExpanded,
+                                        onOpenPlan = { selectedTab = 2 },
+                                    )
+                                }
+                            }
+
+                            MiseTab.Plan -> PlanScreen(viewModel = viewModel, isExpanded = isExpanded)
+                            MiseTab.Lists -> ListsScreen(viewModel = viewModel, initialStore = listsStoreFilter, isExpanded = isExpanded)
+                            MiseTab.More -> MoreScreen(viewModel = viewModel, initialSection = moreSection)
                         }
                     }
                 }
             }
-
-            if (statusMsg.isNotBlank()) {
-                Text(
-                    text = statusMsg,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            when (tabs[selectedTab]) {
-                MiseTab.Home -> HomeScreen(
-                    viewModel = viewModel,
-                    onOpenPlan = { selectedTab = 2 },
-                    onOpenLists = { store ->
-                        listsStoreFilter = store
-                        selectedTab = 3
-                    },
-                    onOpenPantry = {
-                        moreSection = MoreSection.Pantry
-                        selectedTab = 4
-                    },
-                    onOpenTimeline = {
-                        moreSection = MoreSection.Timeline
-                        selectedTab = 4
-                    },
-                    onOpenSettings = {
-                        moreSection = MoreSection.Settings
-                        selectedTab = 4
-                    },
-                )
-
-                MiseTab.Recipes -> RecipesScreen(viewModel = viewModel)
-                MiseTab.Plan -> PlanScreen(viewModel = viewModel)
-                MiseTab.Lists -> ListsScreen(viewModel = viewModel, initialStore = listsStoreFilter)
-                MiseTab.More -> MoreScreen(viewModel = viewModel, initialSection = moreSection)
-            }
         }
     }
+}
+
+@Composable
+private fun TabIcon(tab: MiseTab) {
+    val icon = when (tab) {
+        MiseTab.Home -> Icons.Outlined.Home
+        MiseTab.Recipes -> Icons.AutoMirrored.Outlined.MenuBook
+        MiseTab.Plan -> Icons.Outlined.CalendarMonth
+        MiseTab.Lists -> Icons.Outlined.ShoppingCart
+        MiseTab.More -> Icons.Outlined.MoreHoriz
+    }
+    Icon(icon, contentDescription = tab.label)
 }
