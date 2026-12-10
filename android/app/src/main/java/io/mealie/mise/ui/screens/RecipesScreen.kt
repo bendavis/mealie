@@ -155,7 +155,13 @@ fun RecipesScreen(
                     query = it
                     viewModel.setRecipeQuery(it)
                 },
-                placeholder = { Text("Search ${recipes.size} recipes (-exclude)...") },
+                placeholder = {
+                    Text(
+                        text = "Search ${recipes.size} recipes...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 trailingIcon = {
@@ -356,6 +362,8 @@ private fun RecipeCardTile(recipe: CachedRecipeEntity, viewModel: MiseViewModel)
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

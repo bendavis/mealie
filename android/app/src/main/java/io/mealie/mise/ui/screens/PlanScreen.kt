@@ -656,14 +656,44 @@ private fun PlanToolbar(
                     )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ViewToggle(view, onView, Modifier.weight(1f), fill = true)
-                addButton(if (wide) "Add to Plan" else "Add")
-                smartFillButton()
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ViewToggle(view, onView, Modifier.weight(1f), fill = true)
+                    addButton("Add to Plan")
+                    smartFillButton()
+                }
+            } else {
+                ViewToggle(view, onView, Modifier.fillMaxWidth(), fill = true)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onAdd,
+                        contentPadding = compactPad,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add to Plan", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    }
+                    FilledTonalButton(
+                        onClick = onSmartFill,
+                        contentPadding = compactPad,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Smart Fill", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    }
+                }
             }
             }
         }
@@ -697,6 +727,8 @@ private fun ViewToggle(view: PlanView, onView: (PlanView) -> Unit, modifier: Mod
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
