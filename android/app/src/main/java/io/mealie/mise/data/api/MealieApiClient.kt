@@ -1,6 +1,7 @@
 package io.mealie.mise.data.api
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.Field
@@ -388,7 +389,7 @@ interface MealieApiService {
     suspend fun getMealPlans(
         @Query("start_date") startDate: String,
         @Query("end_date") endDate: String,
-        @Query("perPage") perPage: Int = 100,
+        @Query("perPage") perPage: Int = 500,
     ): MealPlanPageDto
 
     @POST("/api/households/mealplans")
@@ -396,6 +397,17 @@ interface MealieApiService {
 
     @DELETE("/api/households/mealplans/{itemId}")
     suspend fun deleteMealPlan(@Path("itemId") itemId: Int)
+
+    /** Raw entry (incl. groupId/userId/recipeScale/timelineEventId) so a PUT can round-trip it unchanged. */
+    @GET("/api/households/mealplans/{itemId}")
+    suspend fun getMealPlanRaw(@Path("itemId") itemId: Int): JsonObject
+
+    /** Full-replace update (PlanEntryUpdate): send the round-tripped entry with only the date changed. */
+    @PUT("/api/households/mealplans/{itemId}")
+    suspend fun updateMealPlanRaw(
+        @Path("itemId") itemId: Int,
+        @Body body: JsonObject,
+    ): MealPlanEntryDto
 
     @POST("/api/households/mealplans/{itemId}/cooked")
     suspend fun markMealPlanCooked(

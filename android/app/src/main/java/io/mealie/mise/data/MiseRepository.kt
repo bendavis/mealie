@@ -10,6 +10,7 @@ import io.mealie.mise.data.api.FoodItemDto
 import io.mealie.mise.data.api.ImportUrlRequestDto
 import io.mealie.mise.data.api.MarkCookedDto
 import io.mealie.mise.data.api.MealPlanCreateDto
+import io.mealie.mise.data.api.MealPlanEntryDto
 import io.mealie.mise.data.api.MealieApiService
 import io.mealie.mise.data.api.NutritionDto
 import io.mealie.mise.data.api.PantryStatusUpdateDto
@@ -31,6 +32,9 @@ import io.mealie.mise.data.local.MiseDatabase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -233,26 +237,14 @@ class MiseRepository(context: Context) {
             },
         )
 
-        // 3. Meal plan (past 2 days through next 14 days)
-        val today = LocalDate.now()
-        val plans = runCatching {
-            api.getMealPlans(today.minusDays(2).toString(), today.plusDays(14).toString()).items
-        }.getOrDefault(emptyList())
-        dao.clearMealPlans()
-        dao.upsertMealPlans(
-            plans.map { p ->
-                CachedMealPlanEntity(
-                    id = p.id,
-                    date = p.date,
-                    entryType = p.entryType,
-                    title = p.recipe?.name ?: p.title ?: "Planned Meal",
-                    recipeId = p.recipe?.id ?: p.recipeId,
-                    recipeSlug = p.recipe?.slug,
-                    recipeImage = p.recipe?.image,
-                    cooked = p.cooked,
-                )
-            },
-        )
+        // 3. Meal plan: full current month + full next month, padded by a week on each side so the
+        //    month grid's leading/trailing days are populated too.
+        val (planStart, planEnd) = defaultMealPlanWindow()
+        runCatching { api.getMealPlans(planStart.toString(), planEnd.toString()).items }
+            .onSuccess { plans ->
+                dao.deleteMealPlansBetween(planStart.toString(), planEnd.toString())
+                dao.upsertMealPlans(plans.map { it.toEntity() })
+            }
 
         // 4. Pantry statuses
         runCatching {
@@ -401,6 +393,61 @@ class MiseRepository(context: Context) {
             ),
         )
     }
+
+    /** First of this month − 7 days through end of next month + 7 days. */
+    fun defaultMealPlanWindow(today: LocalDate = LocalDate.now()): Pair<LocalDate, LocalDate> {
+        val start = today.withDayOfMonth(1).minusDays(7)
+        val end = today.plusMonths(1).let { it.withDayOfMonth(it.lengthOfMonth()) }.plusDays(7)
+        return start to end
+    }
+
+    /** Refreshes one date range (e.g. a month the user navigated to) without touching other cached days. */
+    suspend fun syncMealPlanRange(start: LocalDate, end: LocalDate): Result<Int> = runCatching {
+        val plans = createApi().getMealPlans(start.toString(), end.toString()).items
+        dao.deleteMealPlansBetween(start.toString(), end.toString())
+        dao.upsertMealPlans(plans.map { it.toEntity() })
+        plans.size
+    }
+
+    /**
+     * Moves a planned meal to another day. Room is updated first so the calendar reacts instantly;
+     * PUT /api/households/mealplans/{id} is a full replace (PlanEntryUpdate), so the server copy is
+     * fetched raw, only its date is changed (endDate cleared), and it is sent back.
+     * On failure the local date is reverted.
+     */
+    suspend fun moveMealPlan(entry: CachedMealPlanEntity, newDateIso: String): Result<Unit> {
+        if (entry.date == newDateIso) return Result.success(Unit)
+        dao.setMealPlanDateLocal(entry.id, newDateIso)
+        return runCatching {
+            val api = createApi()
+            val raw = api.getMealPlanRaw(entry.id)
+            val updated = buildJsonObject {
+                raw.forEach { (k, v) -> put(k, v) }
+                put("date", JsonPrimitive(newDateIso))
+                // Every drop target here is a single day, so (like the web planner) the moved entry
+                // becomes a single-day entry: end_date must be null or exactly date + 6.
+                if ("endDate" in raw) put("endDate", JsonNull)
+                if ("end_date" in raw) put("end_date", JsonNull)
+            }
+            val saved = api.updateMealPlanRaw(entry.id, updated)
+            dao.upsertMealPlans(listOf(saved.toEntity()))
+            Unit
+        }.onFailure {
+            dao.setMealPlanDateLocal(entry.id, entry.date)
+        }
+    }
+
+    private fun MealPlanEntryDto.toEntity(fallbackTitle: String = "Planned Meal"): CachedMealPlanEntity =
+        CachedMealPlanEntity(
+            id = id,
+            date = date,
+            entryType = entryType,
+            title = recipe?.name ?: title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+            recipeId = recipe?.id ?: recipeId,
+            recipeSlug = recipe?.slug,
+            recipeImage = recipe?.image,
+            cooked = cooked,
+        )
 
     suspend fun deleteMealPlan(id: Int): Result<Unit> = runCatching {
         dao.deleteMealPlanLocal(id)

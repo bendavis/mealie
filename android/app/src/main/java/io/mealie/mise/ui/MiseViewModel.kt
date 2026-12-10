@@ -242,6 +242,35 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Plans a Want to Try queue recipe (drag-drop or 1-tap) and takes it off the queue, like the web planner. */
+    fun planFromQueue(recipe: CachedRecipeEntity, date: String, entryType: String = "dinner") {
+        viewModelScope.launch {
+            repo.addMealPlan(date, entryType, recipe.id, recipe.name)
+                .onSuccess {
+                    statusMessage.value = "Planned ${recipe.name} for $date"
+                    repo.toggleWantToTry(recipe.slug, currentlyWantToTry = true)
+                }
+                .onFailure { statusMessage.value = "Could not add to plan: ${it.message}" }
+        }
+    }
+
+    fun moveMealPlan(entry: CachedMealPlanEntity, newDateIso: String) {
+        if (entry.date == newDateIso) return
+        viewModelScope.launch {
+            repo.moveMealPlan(entry, newDateIso)
+                .onSuccess { statusMessage.value = "Moved ${entry.title} to $newDateIso" }
+                .onFailure { statusMessage.value = "Could not move meal: ${it.message}" }
+        }
+    }
+
+    /** Fetches meal plans for a range the planner navigated to when it falls outside the synced window. */
+    fun ensureMealPlanRange(start: java.time.LocalDate, end: java.time.LocalDate) {
+        if (!repo.hasCredentials()) return
+        val (winStart, winEnd) = repo.defaultMealPlanWindow()
+        if (!start.isBefore(winStart) && !end.isAfter(winEnd)) return
+        viewModelScope.launch { repo.syncMealPlanRange(start, end) }
+    }
+
     fun markMealPlanCooked(id: Int, rating: Int? = null, note: String? = null) {
         viewModelScope.launch {
             repo.markMealPlanCooked(id, rating, note)
