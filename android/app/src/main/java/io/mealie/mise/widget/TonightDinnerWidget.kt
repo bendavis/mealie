@@ -23,7 +23,7 @@ class TonightDinnerWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(ColorProvider(android.graphics.Color.WHITE))
+                    .background(ColorProvider(androidx.compose.ui.graphics.Color.White))
                     .padding(14.dp),
             ) {
                 Text(

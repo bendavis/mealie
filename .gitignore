@@ -179,3 +179,8 @@ frontend/eslint.config.deprecated.js
 
 # Playwright MCP screenshots, snapshots, and console logs
 .playwright-mcp/
+
+# Android build artifacts
+android/.gradle/
+android/local.properties
+android/**/build/
