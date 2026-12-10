@@ -21,7 +21,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.room.Room
 import io.mealie.mise.MainActivity
 import io.mealie.mise.data.local.MiseDatabase
 import io.mealie.mise.ui.theme.MisePersimmonDark
@@ -30,19 +29,14 @@ import java.time.LocalDate
 
 class TonightDinnerWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val db = Room.databaseBuilder(
-            context.applicationContext,
-            MiseDatabase::class.java,
-            "mise_mealie.db",
-        ).fallbackToDestructiveMigration().build()
+        val db = MiseDatabase.get(context)
 
         val todayIso = LocalDate.now().toString()
         val plans = runCatching { db.miseDao().observeMealPlans().first() }.getOrDefault(emptyList())
         val tonight = plans.firstOrNull { it.date == todayIso && it.entryType == "dinner" }
             ?: plans.firstOrNull { it.date == todayIso }
             ?: plans.firstOrNull { it.date >= todayIso }
-        val recipesCount = runCatching { db.miseDao().observeRecipes().first().size }.getOrDefault(0)
-        db.close()
+        val recipesCount = runCatching { db.miseDao().countRecipes() }.getOrDefault(0)
 
         provideContent {
             Column(

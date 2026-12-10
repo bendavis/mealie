@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -461,6 +462,20 @@ private fun SettingsSection(viewModel: MiseViewModel) {
             Icon(Icons.Outlined.CloudDownload, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Download All Recipes for Offline")
+        }
+        Text(
+            "Normal syncs only fetch recipes changed since the last sync. Use a full refresh if recipes deleted on the server still show here.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { viewModel.fullResync() },
+            enabled = !syncing,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Outlined.Sync, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Full Library Refresh")
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
