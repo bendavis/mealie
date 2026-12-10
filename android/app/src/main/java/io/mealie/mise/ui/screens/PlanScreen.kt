@@ -53,7 +53,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun PlanScreen(viewModel: MiseViewModel) {
+fun PlanScreen(
+    viewModel: MiseViewModel,
+    isExpanded: Boolean = false,
+) {
     val mealPlans by viewModel.mealPlans.collectAsState()
     val recipes by viewModel.recipes.collectAsState()
     val smartFillResult by viewModel.smartFillResult.collectAsState()
@@ -254,130 +257,135 @@ fun PlanScreen(viewModel: MiseViewModel) {
             }
         }
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Unassigned Queue (Want to Try) with 1-tap Today / Tmrw assign
+        val queueCard: @Composable () -> Unit = {
             if (wantToTryRecipes.isNotEmpty()) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "UNASSIGNED QUEUE (${wantToTryRecipes.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            wantToTryRecipes.take(5).forEach { rec ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = rec.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).clickable { viewModel.openRecipe(rec.slug) },
-                                    )
-                                    OutlinedButton(onClick = {
-                                        viewModel.addMealPlan(today.toString(), "dinner", rec.id, rec.name)
-                                    }) {
-                                        Text("Today")
-                                    }
-                                    OutlinedButton(onClick = {
-                                        viewModel.addMealPlan(today.plusDays(1).toString(), "dinner", rec.id, rec.name)
-                                    }) {
-                                        Text("Tmrw")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 14-Day Calendar Agenda (direct tap → recipe, inline × delete, 1-tap Cooked check-in)
-            items(days, key = { it.toString() }) { day ->
-                val iso = day.toString()
-                val dayMeals = mealPlans.filter { it.date == iso }
-                val label = when (day) {
-                    today -> "Today · ${day.format(dayFmt)}"
-                    today.plusDays(1) -> "Tomorrow · ${day.format(dayFmt)}"
-                    else -> day.format(dayFmt)
-                }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            TextButton(onClick = {
-                                addDateIso = iso
-                                addSearch = ""
-                                showAddDialog = true
-                            }) {
-                                Text("+ Add")
+                        Text(
+                            text = "UNASSIGNED QUEUE (${wantToTryRecipes.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        wantToTryRecipes.take(8).forEach { rec ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = rec.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).clickable { viewModel.openRecipe(rec.slug) },
+                                )
+                                OutlinedButton(onClick = {
+                                    viewModel.addMealPlan(today.toString(), "dinner", rec.id, rec.name)
+                                }) {
+                                    Text("Today")
+                                }
+                                OutlinedButton(onClick = {
+                                    viewModel.addMealPlan(today.plusDays(1).toString(), "dinner", rec.id, rec.name)
+                                }) {
+                                    Text("Tmrw")
+                                }
                             }
                         }
-                        if (dayMeals.isEmpty()) {
-                            Text(
-                                text = "Nothing planned",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            dayMeals.forEach { entry ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = !entry.recipeSlug.isNullOrBlank()) {
-                                            entry.recipeSlug?.let { viewModel.openRecipe(it) }
+                    }
+                }
+            }
+        }
+
+        val agendaList: @Composable (Modifier, Boolean) -> Unit = { mod, includeQueue ->
+            LazyColumn(modifier = mod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (includeQueue && wantToTryRecipes.isNotEmpty()) {
+                    item { queueCard() }
+                }
+
+                // 14-Day Calendar Agenda (direct tap → recipe, inline × delete, 1-tap Cooked check-in)
+                items(days, key = { it.toString() }) { day ->
+                    val iso = day.toString()
+                    val dayMeals = mealPlans.filter { it.date == iso }
+                    val label = when (day) {
+                        today -> "Today · ${day.format(dayFmt)}"
+                        today.plusDays(1) -> "Tomorrow · ${day.format(dayFmt)}"
+                        else -> day.format(dayFmt)
+                    }
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                TextButton(onClick = {
+                                    addDateIso = iso
+                                    addSearch = ""
+                                    showAddDialog = true
+                                }) {
+                                    Text("+ Add")
+                                }
+                            }
+                            if (dayMeals.isEmpty()) {
+                                Text(
+                                    text = "Nothing planned",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                dayMeals.forEach { entry ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !entry.recipeSlug.isNullOrBlank()) {
+                                                entry.recipeSlug?.let { viewModel.openRecipe(it) }
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        val img = viewModel.imageUrl(entry.recipeId, entry.recipeImage)
+                                        if (img != null) {
+                                            AsyncImage(
+                                                model = img,
+                                                contentDescription = entry.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(RoundedCornerShape(6.dp)),
+                                            )
                                         }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    val img = viewModel.imageUrl(entry.recipeId, entry.recipeImage)
-                                    if (img != null) {
-                                        AsyncImage(
-                                            model = img,
-                                            contentDescription = entry.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(RoundedCornerShape(6.dp)),
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = entry.entryType.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        Text(
-                                            text = entry.title,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    IconButton(onClick = { checkInMeal = entry }) {
-                                        Icon(
-                                            Icons.Outlined.CheckCircle,
-                                            contentDescription = "Mark Cooked",
-                                            tint = if (entry.cooked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    IconButton(onClick = { viewModel.deleteMealPlan(entry.id) }) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "Remove from plan")
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.entryType.uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                text = entry.title,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        IconButton(onClick = { checkInMeal = entry }) {
+                                            Icon(
+                                                Icons.Outlined.CheckCircle,
+                                                contentDescription = "Mark Cooked",
+                                                tint = if (entry.cooked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(onClick = { viewModel.deleteMealPlan(entry.id) }) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "Remove from plan")
+                                        }
                                     }
                                 }
                             }
@@ -385,6 +393,18 @@ fun PlanScreen(viewModel: MiseViewModel) {
                     }
                 }
             }
+        }
+
+        if (isExpanded && wantToTryRecipes.isNotEmpty()) {
+            // Foldable Z Fold 2-pane Planner: Unassigned Queue on left, 14-day calendar on right!
+            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyColumn(modifier = Modifier.weight(0.75f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item { queueCard() }
+                }
+                agendaList(Modifier.weight(1.25f), false)
+            }
+        } else {
+            agendaList(Modifier.fillMaxSize(), true)
         }
     }
 }
