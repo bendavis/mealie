@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import io.mealie.mise.data.local.CachedShoppingItemEntity
 import io.mealie.mise.ui.MiseViewModel
+import io.mealie.mise.ui.theme.MiseCard
 
 @Composable
 fun ListsScreen(
@@ -56,6 +57,7 @@ fun ListsScreen(
 
     var selectedStore by remember(initialStore) { mutableStateOf(initialStore ?: "All") }
     var storeMode by remember { mutableStateOf(false) }
+    var showChecked by remember { mutableStateOf(false) }
     var newItemText by remember { mutableStateOf("") }
     var movingItem by remember { mutableStateOf<CachedShoppingItemEntity?>(null) }
 
@@ -167,21 +169,22 @@ fun ListsScreen(
             }
         }
 
-        val visibleItems = shoppingItems.filter { item ->
-            (!storeMode || !item.checked) && (selectedStore == "All" || item.storeName == selectedStore)
+        val storeFiltered = shoppingItems.filter { item ->
+            selectedStore == "All" || item.storeName == selectedStore
         }
+        val uncheckedItems = storeFiltered.filter { !it.checked }
+        val checkedItems = storeFiltered.filter { it.checked }
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(visibleItems, key = { it.id }) { item ->
-                Card(
+            items(uncheckedItems, key = { it.id }) { item ->
+                MiseCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { viewModel.toggleShoppingItem(item, !item.checked) },
+                    padding = if (storeMode) 10.dp else 6.dp,
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = if (storeMode) 10.dp else 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
@@ -193,7 +196,6 @@ fun ListsScreen(
                                 text = item.display,
                                 style = if (storeMode) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
-                                textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
                             )
                             if (item.pendingSync) {
                                 Text(
@@ -228,6 +230,47 @@ fun ListsScreen(
                         if (!storeMode) {
                             IconButton(onClick = { viewModel.deleteShoppingItem(item.id) }) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete item")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!storeMode && checkedItems.isNotEmpty()) {
+                item(key = "checked-header") {
+                    TextButton(
+                        onClick = { showChecked = !showChecked },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (showChecked) "Hide Checked (${checkedItems.size}) ▴" else "Show Checked (${checkedItems.size}) ▾")
+                    }
+                }
+                if (showChecked) {
+                    items(checkedItems, key = { it.id }) { item ->
+                        MiseCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.toggleShoppingItem(item, !item.checked) },
+                            padding = 6.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = item.checked,
+                                    onCheckedChange = { checked -> viewModel.toggleShoppingItem(item, checked) },
+                                )
+                                Text(
+                                    text = item.display,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textDecoration = TextDecoration.LineThrough,
+                                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                                )
+                                IconButton(onClick = { viewModel.deleteShoppingItem(item.id) }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete item")
+                                }
                             }
                         }
                     }
