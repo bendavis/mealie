@@ -1,10 +1,14 @@
-"""Interactive in-site PTY login manager for ACP providers (Claude, Codex, Antigravity)."""
+"""Interactive in-site PTY login manager for ACP providers (Claude, Codex, Antigravity).
+
+Supports both local development (direct PTY) and Docker production (via /run/mealie-acp/login.sock).
+"""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import errno
+import json
 import logging
 import os
 import pty
@@ -15,8 +19,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Literal
 
+from mealie.core.config import PRODUCTION
 from mealie.schema.ai.mise_ai import AskAiProvider
-from mealie.services.ai.acp_agent import LOGIN_COMMANDS, agent_environment
+from mealie.services.ai.acp_agent import LOGIN_COMMANDS, SOCKET_DIR, agent_environment
 from mealie.services.ai.ask_ai_acp import agent_home, ask_ai_acp
 
 logger = logging.getLogger(__name__)
@@ -37,8 +42,10 @@ def _strip_ansi(text: str) -> str:
 @dataclass
 class AcpLoginSession:
     provider: AskAiProvider
-    master_fd: int
-    process: asyncio.subprocess.Process
+    master_fd: int | None = None
+    process: asyncio.subprocess.Process | None = None
+    sock_reader: asyncio.StreamReader | None = None
+    sock_writer: asyncio.StreamWriter | None = None
     status: LoginState = "running"
     url: str | None = None
     device_code: str | None = None
@@ -61,7 +68,7 @@ class AcpLoginSession:
 
 
 class AcpLoginManager:
-    """Supervises one interactive ACP provider login PTY at a time."""
+    """Supervises one interactive ACP provider login session at a time."""
 
     def __init__(self) -> None:
         self._session: AcpLoginSession | None = None
@@ -84,44 +91,62 @@ class AcpLoginManager:
         if provider == AskAiProvider.api or provider.value not in LOGIN_COMMANDS:
             raise ValueError(f"Provider {provider.value!r} does not support ACP sign-in.")
 
-        cmd = LOGIN_COMMANDS[provider.value]
-        if shutil.which(cmd[0]) is None:
-            raise FileNotFoundError(f"ACP binary {cmd[0]!r} was not found on PATH.")
+        login_sock = SOCKET_DIR / "login.sock"
+        use_broker = PRODUCTION or login_sock.is_socket()
 
-        async with self._lock:
-            await self._stop_locked()
-
-            cwd, env = agent_environment(agent_home(provider), provider.value)
-            env.update(NO_BROWSER="1", BROWSER="true", TERM="xterm-256color")
-
-            master_fd, slave_fd = pty.openpty()
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    cwd=cwd,
-                    env=env,
-                    stdin=slave_fd,
-                    stdout=slave_fd,
-                    stderr=slave_fd,
-                    start_new_session=True,
+        if use_broker:
+            if not login_sock.is_socket():
+                raise FileNotFoundError("ACP broker login socket is unavailable.")
+            async with self._lock:
+                await self._stop_locked()
+                reader, writer = await asyncio.open_unix_connection(login_sock)
+                writer.write((json.dumps({"provider": provider.value}) + "\n").encode("utf-8"))
+                await writer.drain()
+                session = AcpLoginSession(
+                    provider=provider,
+                    sock_reader=reader,
+                    sock_writer=writer,
+                    needs_code=provider in (AskAiProvider.claude, AskAiProvider.agy),
                 )
-            except BaseException:
-                os.close(master_fd)
-                os.close(slave_fd)
-                raise
-            finally:
-                with contextlib.suppress(OSError):
-                    os.close(slave_fd)
+                session.reader_task = asyncio.create_task(self._watch_broker(session))
+                self._session = session
+        else:
+            cmd = LOGIN_COMMANDS[provider.value]
+            if shutil.which(cmd[0]) is None:
+                raise FileNotFoundError(f"ACP binary {cmd[0]!r} was not found on PATH.")
+            async with self._lock:
+                await self._stop_locked()
+                cwd, env = agent_environment(agent_home(provider), provider.value)
+                env.update(NO_BROWSER="1", BROWSER="true", TERM="xterm-256color")
 
-            os.set_blocking(master_fd, False)
-            session = AcpLoginSession(
-                provider=provider,
-                master_fd=master_fd,
-                process=proc,
-                needs_code=provider in (AskAiProvider.claude, AskAiProvider.agy),
-            )
-            session.reader_task = asyncio.create_task(self._watch(session))
-            self._session = session
+                master_fd, slave_fd = pty.openpty()
+                try:
+                    proc = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        cwd=cwd,
+                        env=env,
+                        stdin=slave_fd,
+                        stdout=slave_fd,
+                        stderr=slave_fd,
+                        start_new_session=True,
+                    )
+                except BaseException:
+                    os.close(master_fd)
+                    os.close(slave_fd)
+                    raise
+                finally:
+                    with contextlib.suppress(OSError):
+                        os.close(slave_fd)
+
+                os.set_blocking(master_fd, False)
+                session = AcpLoginSession(
+                    provider=provider,
+                    master_fd=master_fd,
+                    process=proc,
+                    needs_code=provider in (AskAiProvider.claude, AskAiProvider.agy),
+                )
+                session.reader_task = asyncio.create_task(self._watch_local(session))
+                self._session = session
 
         # Wait briefly so the initial OAuth URL / device code is already parsed on return
         deadline = time.monotonic() + 3.0
@@ -144,11 +169,17 @@ class AcpLoginManager:
             if session is None or session.status != "running":
                 raise RuntimeError("No active ACP sign-in session.")
             try:
-                os.write(session.master_fd, (cleaned + "\n").encode("utf-8"))
+                if session.sock_writer is not None:
+                    payload = json.dumps({"action": "input", "data": cleaned + "\n"}) + "\n"
+                    session.sock_writer.write(payload.encode("utf-8"))
+                    await session.sock_writer.drain()
+                elif session.master_fd is not None:
+                    os.write(session.master_fd, (cleaned + "\n").encode("utf-8"))
+                else:
+                    raise RuntimeError("Sign-in channel is closed.")
             except OSError as exc:
                 raise RuntimeError("Could not send code to the sign-in process.") from exc
 
-        # Give the CLI a moment to exchange the code
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline and session.status == "running":
             await asyncio.sleep(0.1)
@@ -169,10 +200,15 @@ class AcpLoginManager:
             session.reader_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await session.reader_task
-        await self._terminate_process(session)
+        await self._cleanup_session(session)
 
-    async def _terminate_process(self, session: AcpLoginSession) -> None:
-        if session.process.returncode is None:
+    async def _cleanup_session(self, session: AcpLoginSession) -> None:
+        if session.sock_writer is not None:
+            session.sock_writer.close()
+            with contextlib.suppress(OSError):
+                await session.sock_writer.wait_closed()
+            session.sock_writer = None
+        if session.process is not None and session.process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(session.process.pid, signal.SIGTERM)
             try:
@@ -182,8 +218,10 @@ class AcpLoginManager:
                     os.killpg(session.process.pid, signal.SIGKILL)
                 with contextlib.suppress(Exception):
                     await session.process.wait()
-        with contextlib.suppress(OSError):
-            os.close(session.master_fd)
+        if session.master_fd is not None:
+            with contextlib.suppress(OSError):
+                os.close(session.master_fd)
+            session.master_fd = None
 
     def _parse_output(self, session: AcpLoginSession) -> None:
         text = session.output
@@ -192,7 +230,6 @@ class AcpLoginManager:
             if match:
                 session.url = match.group(0).rstrip(".,;:")
         if not session.device_code and session.provider == AskAiProvider.codex:
-            # Look for device code after the URL so we don't match version/header strings
             search_region = text[text.find(session.url) + len(session.url) :] if session.url else text
             code_match = DEVICE_CODE_RE.search(search_region)
             if code_match:
@@ -200,7 +237,60 @@ class AcpLoginManager:
         if "paste" in text.lower() or "code here" in text.lower():
             session.needs_code = True
 
-    async def _watch(self, session: AcpLoginSession) -> None:
+    async def _finish_login(self, session: AcpLoginSession, rc: int) -> None:
+        if rc == 0:
+            session.status = "succeeded"
+            session.error = None
+            logger.info("ACP sign-in succeeded for %s; restarting agent", session.provider.value)
+            with contextlib.suppress(Exception):
+                await ask_ai_acp.restart()
+        else:
+            session.status = "failed"
+            session.error = f"Sign-in exited with status {rc}."
+
+    async def _watch_broker(self, session: AcpLoginSession) -> None:
+        assert session.sock_reader is not None
+        try:
+            while True:
+                remaining = LOGIN_TIMEOUT_SECONDS - (time.monotonic() - session.started_at)
+                if remaining <= 0:
+                    session.status = "failed"
+                    session.error = "Sign-in timed out after 15 minutes."
+                    break
+                try:
+                    raw = await asyncio.wait_for(session.sock_reader.readline(), timeout=min(remaining, 5.0))
+                except TimeoutError:
+                    continue
+                if not raw:
+                    if session.status == "running":
+                        session.status = "failed"
+                        session.error = "ACP broker closed sign-in stream unexpectedly."
+                    break
+                msg = json.loads(raw.decode("utf-8"))
+                event = msg.get("event")
+                if event == "output":
+                    session.output += _strip_ansi(str(msg.get("data", "")))
+                    if len(session.output) > 8000:
+                        session.output = session.output[-6000:]
+                    self._parse_output(session)
+                elif event == "exit":
+                    await self._finish_login(session, int(msg.get("code", 1)))
+                    break
+                elif event == "error":
+                    session.status = "failed"
+                    session.error = str(msg.get("message", "ACP broker sign-in error"))
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("ACP broker login watcher error")
+            session.status = "failed"
+            session.error = str(exc)
+        finally:
+            await self._cleanup_session(session)
+
+    async def _watch_local(self, session: AcpLoginSession) -> None:
+        assert session.process is not None
         try:
             while True:
                 if time.monotonic() - session.started_at > LOGIN_TIMEOUT_SECONDS:
@@ -209,7 +299,7 @@ class AcpLoginManager:
                     break
 
                 got_data = False
-                while True:
+                while session.master_fd is not None:
                     try:
                         chunk = os.read(session.master_fd, 4096)
                         if not chunk:
@@ -227,15 +317,7 @@ class AcpLoginManager:
                         raise
 
                 if session.process.returncode is not None:
-                    if session.process.returncode == 0:
-                        session.status = "succeeded"
-                        session.error = None
-                        logger.info("ACP sign-in succeeded for %s; restarting agent", session.provider.value)
-                        with contextlib.suppress(Exception):
-                            await ask_ai_acp.restart()
-                    else:
-                        session.status = "failed"
-                        session.error = f"Sign-in exited with status {session.process.returncode}."
+                    await self._finish_login(session, session.process.returncode)
                     break
 
                 if not got_data:
@@ -243,11 +325,11 @@ class AcpLoginManager:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.exception("ACP login watcher error")
+            logger.exception("ACP local login watcher error")
             session.status = "failed"
             session.error = str(exc)
         finally:
-            await self._terminate_process(session)
+            await self._cleanup_session(session)
 
 
 acp_login_manager = AcpLoginManager()

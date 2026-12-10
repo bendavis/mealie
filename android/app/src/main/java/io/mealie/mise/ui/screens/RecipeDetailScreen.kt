@@ -67,8 +67,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.mealie.mise.data.api.RecipeIngredientDto
 import io.mealie.mise.data.local.CachedRecipeEntity
+import io.mealie.mise.timer.CookTimerService
+import io.mealie.mise.timer.CookTimerStore
 import io.mealie.mise.ui.MiseViewModel
-import kotlinx.coroutines.delay
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.floor
@@ -129,17 +130,8 @@ fun RecipeDetailScreen(
     var activeCookStep by remember(recipe?.id) { mutableIntStateOf(0) }
     val checkedIngredients = remember(recipe?.id) { mutableStateMapOf<Int, Boolean>() }
 
-    // Built-in Cook Mode timer
-    var timerSecondsLeft by remember { mutableIntStateOf(0) }
-    var timerRunning by remember { mutableStateOf(false) }
-
-    LaunchedEffect(timerRunning, timerSecondsLeft) {
-        if (timerRunning && timerSecondsLeft > 0) {
-            delay(1000L)
-            timerSecondsLeft -= 1
-            if (timerSecondsLeft == 0) timerRunning = false
-        }
-    }
+    // Foreground-service backed Cook Mode timer (rings even when screen locks!)
+    val timerState by CookTimerStore.state.collectAsState()
 
     var showAddToListDialog by remember { mutableStateOf(false) }
     var showAddToPlanDialog by remember { mutableStateOf(false) }
@@ -295,15 +287,15 @@ fun RecipeDetailScreen(
                     modifier = mod,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (timerSecondsLeft > 0 || timerRunning) {
+                    if (timerState.remainingSeconds > 0 || timerState.running) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val mins = timerSecondsLeft / 60
-                                val secs = timerSecondsLeft % 60
+                                val mins = timerState.remainingSeconds / 60
+                                val secs = timerState.remainingSeconds % 60
                                 Text(
                                     text = "⏱ %02d:%02d".format(mins, secs),
                                     style = MaterialTheme.typography.headlineSmall,
@@ -311,11 +303,13 @@ fun RecipeDetailScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { timerRunning = !timerRunning }) {
-                                        Text(if (timerRunning) "Pause" else "Resume")
+                                    OutlinedButton(onClick = {
+                                        if (timerState.running) CookTimerService.pause(context) else CookTimerService.resume(context)
+                                    }) {
+                                        Text(if (timerState.running) "Pause" else "Resume")
                                     }
-                                    TextButton(onClick = { timerRunning = false; timerSecondsLeft = 0 }) {
-                                        Text("Reset")
+                                    TextButton(onClick = { CookTimerService.stop(context) }) {
+                                        Text("Stop")
                                     }
                                 }
                             }
@@ -336,8 +330,7 @@ fun RecipeDetailScreen(
                             Text(step.text, style = MaterialTheme.typography.headlineSmall)
                             if (detectedSec != null) {
                                 FilledTonalButton(onClick = {
-                                    timerSecondsLeft = detectedSec
-                                    timerRunning = true
+                                    CookTimerService.start(context, detectedSec, "${recipe.name} · Step ${activeCookStep + 1}")
                                 }) {
                                     Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.size(6.dp))
@@ -582,8 +575,7 @@ fun RecipeDetailScreen(
                         if (detectedSec != null) {
                             AssistChip(
                                 onClick = {
-                                    timerSecondsLeft = detectedSec
-                                    timerRunning = true
+                                    CookTimerService.start(context, detectedSec, "${recipe.name} · Step ${idx + 1}")
                                     activeCookStep = idx
                                     cookMode = true
                                 },

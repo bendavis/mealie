@@ -2,8 +2,10 @@
 
 import asyncio
 import contextlib
+import errno
 import json
 import os
+import pty
 import signal
 import sys
 from pathlib import Path
@@ -117,10 +119,110 @@ async def _listen(provider: str, root: Path) -> None:
         await server.serve_forever()
 
 
+async def _serve_login(root: Path, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    """Run an interactive provider login PTY inside the isolated mealie-acp user context."""
+    master_fd: int | None = None
+    child: asyncio.subprocess.Process | None = None
+    try:
+        raw_init = await asyncio.wait_for(reader.readline(), timeout=5.0)
+        if not raw_init:
+            return
+        init_msg = json.loads(raw_init.decode("utf-8"))
+        provider = init_msg.get("provider")
+        if provider not in LOGIN_COMMANDS:
+            writer.write(
+                (json.dumps({"event": "error", "message": f"Unsupported provider: {provider}"}) + "\n").encode()
+            )
+            await writer.drain()
+            return
+
+        cwd, env = agent_environment(root / provider, provider)
+        env.update(NO_BROWSER="1", BROWSER="true", TERM="xterm-256color")
+        master_fd, slave_fd = pty.openpty()
+        try:
+            child = await asyncio.create_subprocess_exec(
+                *LOGIN_COMMANDS[provider],
+                cwd=cwd,
+                env=env,
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                start_new_session=True,
+            )
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(slave_fd)
+        os.set_blocking(master_fd, False)
+
+        async def pump_stdin() -> None:
+            while line := await reader.readline():
+                with contextlib.suppress(ValueError, OSError):
+                    msg = json.loads(line.decode("utf-8"))
+                    if msg.get("action") == "input" and isinstance(msg.get("data"), str) and master_fd is not None:
+                        os.write(master_fd, msg["data"].encode("utf-8"))
+
+        stdin_task = asyncio.create_task(pump_stdin())
+        try:
+            while True:
+                got_data = False
+                while master_fd is not None:
+                    try:
+                        chunk = os.read(master_fd, 4096)
+                        if not chunk:
+                            break
+                        got_data = True
+                        payload = (
+                            json.dumps({"event": "output", "data": chunk.decode("utf-8", errors="replace")}) + "\n"
+                        )
+                        writer.write(payload.encode("utf-8"))
+                        await writer.drain()
+                    except BlockingIOError:
+                        break
+                    except OSError as exc:
+                        if exc.errno in (errno.EIO, errno.EBADF):
+                            break
+                        raise
+                if child.returncode is not None:
+                    writer.write((json.dumps({"event": "exit", "code": child.returncode}) + "\n").encode("utf-8"))
+                    await writer.drain()
+                    break
+                if not got_data:
+                    await asyncio.sleep(0.1)
+        finally:
+            stdin_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await stdin_task
+    except Exception as exc:
+        with contextlib.suppress(OSError):
+            writer.write((json.dumps({"event": "error", "message": str(exc)}) + "\n").encode("utf-8"))
+            await writer.drain()
+    finally:
+        if child is not None and child.returncode is None:
+            await stop_agent(child)
+        if master_fd is not None:
+            with contextlib.suppress(OSError):
+                os.close(master_fd)
+        writer.close()
+        with contextlib.suppress(OSError):
+            await writer.wait_closed()
+
+
+async def _listen_login(root: Path) -> None:
+    async def connect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await _serve_login(root, reader, writer)
+
+    address = SOCKET_DIR / "login.sock"
+    address.unlink(missing_ok=True)
+    async with await asyncio.start_unix_server(connect, path=address) as server:
+        address.chmod(0o660)
+        await server.serve_forever()
+
+
 async def _run(root: Path) -> None:
     async with asyncio.TaskGroup() as listeners:
         for provider in COMMANDS:
             listeners.create_task(_listen(provider, root))
+        listeners.create_task(_listen_login(root))
 
 
 def main() -> None:
