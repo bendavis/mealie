@@ -6,6 +6,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -17,6 +18,18 @@ data class NutritionDto(
     val proteinContent: String? = null,
     val carbohydrateContent: String? = null,
     val fatContent: String? = null,
+    val fiberContent: String? = null,
+    val sodiumContent: String? = null,
+    val sugarContent: String? = null,
+    val saturatedFatContent: String? = null,
+    val cholesterolContent: String? = null,
+)
+
+@Serializable
+data class TagOrCatDto(
+    val id: String? = null,
+    val name: String = "",
+    val slug: String? = null,
 )
 
 @Serializable
@@ -27,8 +40,12 @@ data class RecipeSummaryDto(
     val description: String? = null,
     val image: String? = null,
     val totalTime: String? = null,
+    val prepTime: String? = null,
+    val performTime: String? = null,
     val rating: Float? = null,
     val nutrition: NutritionDto? = null,
+    val recipeCategory: List<TagOrCatDto> = emptyList(),
+    val tags: List<TagOrCatDto> = emptyList(),
 )
 
 @Serializable
@@ -46,6 +63,8 @@ data class RecipeIngredientDto(
     val display: String? = null,
     val originalText: String? = null,
     val title: String? = null,
+    val disableAmount: Boolean? = null,
+    val referenceId: String? = null,
 )
 
 @Serializable
@@ -63,10 +82,14 @@ data class RecipeDetailDto(
     val description: String? = null,
     val image: String? = null,
     val totalTime: String? = null,
+    val prepTime: String? = null,
+    val performTime: String? = null,
     val recipeYield: String? = null,
     val recipeServings: Double? = null,
     val rating: Float? = null,
     val nutrition: NutritionDto? = null,
+    val recipeCategory: List<TagOrCatDto> = emptyList(),
+    val tags: List<TagOrCatDto> = emptyList(),
     val recipeIngredient: List<RecipeIngredientDto> = emptyList(),
     val recipeInstructions: List<RecipeInstructionDto> = emptyList(),
 )
@@ -105,12 +128,27 @@ data class ShoppingItemPageDto(
 )
 
 @Serializable
+data class ShoppingItemCreateDto(
+    val shoppingListId: String,
+    val note: String,
+    val foodId: String? = null,
+    val quantity: Double = 1.0,
+    val checked: Boolean = false,
+)
+
+@Serializable
 data class ShoppingItemUpdateDto(
     val id: String,
     val shoppingListId: String,
     val checked: Boolean,
     val note: String? = null,
     val quantity: Double? = 1.0,
+)
+
+@Serializable
+data class AddRecipeToListItemDto(
+    val recipeId: String,
+    val recipeIncrementQuantity: Double = 1.0,
 )
 
 @Serializable
@@ -127,6 +165,23 @@ data class MealPlanEntryDto(
 @Serializable
 data class MealPlanPageDto(
     val items: List<MealPlanEntryDto> = emptyList(),
+)
+
+@Serializable
+data class MealPlanCreateDto(
+    val date: String,
+    val entryType: String = "dinner",
+    val title: String = "",
+    val text: String = "",
+    val recipeId: String? = null,
+)
+
+@Serializable
+data class WantToTryItemDto(
+    val recipeId: String,
+    val slug: String? = null,
+    val name: String? = null,
+    val wantToTryAt: String? = null,
 )
 
 @Serializable
@@ -156,10 +211,97 @@ data class MarkCookedDto(
 )
 
 @Serializable
+data class TimelineEventDto(
+    val id: String,
+    val recipeId: String,
+    val subject: String = "",
+    val message: String? = null,
+    val eventType: String = "info",
+    val timestamp: String = "",
+)
+
+@Serializable
+data class TimelineEventPageDto(
+    val items: List<TimelineEventDto> = emptyList(),
+    val total: Int = 0,
+)
+
+@Serializable
+data class TimelineHallOfFameDto(
+    val recipeId: String = "",
+    val slug: String = "",
+    val name: String = "",
+    val cookCount: Int = 0,
+)
+
+@Serializable
+data class TimelineOverdueDto(
+    val recipeId: String = "",
+    val slug: String = "",
+    val name: String = "",
+    val daysSinceMade: Int? = null,
+)
+
+@Serializable
+data class TimelineStatsDto(
+    val mealsCookedYtd: Int = 0,
+    val totalRecipes: Int = 0,
+    val distinctRecipesCooked: Int = 0,
+    val libraryCoveragePct: Double = 0.0,
+    val varietyScorePct: Double = 0.0,
+    val avgCostPerServingUsd: Double = 0.0,
+    val avgCalories: Int = 0,
+    val avgProteinG: Int = 0,
+    val hallOfFame: List<TimelineHallOfFameDto> = emptyList(),
+    val overdueFavorites: List<TimelineOverdueDto> = emptyList(),
+)
+
+@Serializable
+data class SmartFillSuggestionDto(
+    val date: String,
+    val recipeId: String,
+    val recipeSlug: String,
+    val recipeName: String,
+    val sharedIngredients: List<String> = emptyList(),
+    val reason: String = "",
+)
+
+@Serializable
+data class SmartFillOutDto(
+    val detectedLeftovers: List<String> = emptyList(),
+    val suggestions: List<SmartFillSuggestionDto> = emptyList(),
+)
+
+@Serializable
+data class ParseIngredientsRequestDto(
+    val parser: String = "nlp",
+    val ingredients: List<String>,
+)
+
+@Serializable
+data class ParsedIngredientOutDto(
+    val ingredient: RecipeIngredientDto = RecipeIngredientDto(),
+)
+
+@Serializable
+data class PatchIngredientsDto(
+    val recipeIngredient: List<RecipeIngredientDto>,
+)
+
+@Serializable
 data class TokenResponseDto(val access_token: String)
 
 @Serializable
-data class AiChatRequestDto(val message: String)
+data class AiChatContextDto(
+    val view: String = "home",
+    val recipeSlug: String? = null,
+)
+
+@Serializable
+data class AiChatRequestDto(
+    val message: String,
+    val context: AiChatContextDto = AiChatContextDto(),
+)
 
 @Serializable
 data class AiChatResponseDto(val reply: String)
@@ -185,8 +327,20 @@ interface MealieApiService {
     @GET("/api/recipes/{slug}")
     suspend fun getRecipeDetail(@Path("slug") slug: String): RecipeDetailDto
 
+    @PATCH("/api/recipes/{slug}")
+    suspend fun patchRecipeIngredients(
+        @Path("slug") slug: String,
+        @Body body: PatchIngredientsDto,
+    ): RecipeDetailDto
+
+    @POST("/api/parser/ingredients")
+    suspend fun parseIngredients(@Body body: ParseIngredientsRequestDto): List<ParsedIngredientOutDto>
+
     @POST("/api/recipes/create/url")
     suspend fun importRecipeUrl(@Body body: ImportUrlRequestDto): String
+
+    @GET("/api/households/self/want-to-try")
+    suspend fun getWantToTry(): List<WantToTryItemDto>
 
     @PUT("/api/households/self/recipes/{slug}/want-to-try")
     suspend fun addWantToTry(@Path("slug") slug: String)
@@ -204,7 +358,7 @@ interface MealieApiService {
     )
 
     @GET("/api/foods")
-    suspend fun getFoods(@Query("perPage") perPage: Int = 300): FoodPageDto
+    suspend fun getFoods(@Query("perPage") perPage: Int = 500): FoodPageDto
 
     @GET("/api/households/shopping/lists")
     suspend fun getShoppingLists(@Query("perPage") perPage: Int = 50): ShoppingListPageDto
@@ -212,10 +366,22 @@ interface MealieApiService {
     @GET("/api/households/shopping/items")
     suspend fun getShoppingItems(@Query("perPage") perPage: Int = 500): ShoppingItemPageDto
 
+    @POST("/api/households/shopping/items")
+    suspend fun createShoppingItem(@Body body: ShoppingItemCreateDto)
+
     @PUT("/api/households/shopping/items/{itemId}")
     suspend fun updateShoppingItem(
         @Path("itemId") itemId: String,
         @Body body: ShoppingItemUpdateDto,
+    )
+
+    @DELETE("/api/households/shopping/items/{itemId}")
+    suspend fun deleteShoppingItem(@Path("itemId") itemId: String)
+
+    @POST("/api/households/shopping/lists/{listId}/recipe")
+    suspend fun addRecipesToShoppingList(
+        @Path("listId") listId: String,
+        @Body body: List<AddRecipeToListItemDto>,
     )
 
     @GET("/api/households/mealplans")
@@ -225,12 +391,35 @@ interface MealieApiService {
         @Query("perPage") perPage: Int = 100,
     ): MealPlanPageDto
 
+    @POST("/api/households/mealplans")
+    suspend fun createMealPlan(@Body body: MealPlanCreateDto): MealPlanEntryDto
+
+    @DELETE("/api/households/mealplans/{itemId}")
+    suspend fun deleteMealPlan(@Path("itemId") itemId: Int)
+
     @POST("/api/households/mealplans/{itemId}/cooked")
     suspend fun markMealPlanCooked(
         @Path("itemId") itemId: Int,
         @Body body: MarkCookedDto,
     )
 
+    @GET("/api/recipes/timeline/events/stats")
+    suspend fun getTimelineStats(): TimelineStatsDto
+
+    @GET("/api/recipes/timeline/events")
+    suspend fun getTimelineEvents(
+        @Query("page") page: Int = 1,
+        @Query("perPage") perPage: Int = 40,
+        @Query("orderBy") orderBy: String = "timestamp",
+        @Query("orderDirection") orderDirection: String = "desc",
+    ): TimelineEventPageDto
+
+    @POST("/api/ai/mealplan/smart-fill")
+    suspend fun smartFillMealPlan(): SmartFillOutDto
+
     @POST("/api/ai/chat")
     suspend fun chatKitchenAssistant(@Body body: AiChatRequestDto): AiChatResponseDto
+
+    @DELETE("/api/ai/chat")
+    suspend fun resetKitchenAssistant()
 }

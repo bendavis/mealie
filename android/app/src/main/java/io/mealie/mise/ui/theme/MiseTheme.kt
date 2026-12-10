@@ -7,41 +7,53 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Mise Ceramic (Light) & Obsidian (Dark) + Signal Persimmon
+// Mise Ceramic (Light) & Obsidian (Dark) + Signal Accents
 val MisePersimmonLight = Color(0xFFE85D04)
 val MisePersimmonDark = Color(0xFFFF7A2F)
+val MiseCobaltLight = Color(0xFF2563EB)
+val MiseCobaltDark = Color(0xFF60A5FA)
+val MiseEmeraldLight = Color(0xFF059669)
+val MiseEmeraldDark = Color(0xFF34D399)
 
-private val CeramicLightColors = lightColorScheme(
-    primary = MisePersimmonLight,
-    onPrimary = Color.White,
-    background = Color(0xFFF5F6F8),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0x1F0F172A),
-)
-
-private val ObsidianDarkColors = darkColorScheme(
-    primary = MisePersimmonDark,
-    onPrimary = Color(0xFF0B0D10),
-    background = Color(0xFF0B0D10),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF13161C),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF1B2028),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0x26FFFFFF),
-)
+enum class MiseAccent(val label: String, val light: Color, val dark: Color) {
+    Persimmon("Persimmon", MisePersimmonLight, MisePersimmonDark),
+    Cobalt("Cobalt", MiseCobaltLight, MiseCobaltDark),
+    Emerald("Emerald", MiseEmeraldLight, MiseEmeraldDark),
+}
 
 @Composable
 fun MiseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accent: MiseAccent = MiseAccent.Persimmon,
     content: @Composable () -> Unit,
 ) {
+    val colors = if (darkTheme) {
+        darkColorScheme(
+            primary = accent.dark,
+            onPrimary = Color(0xFF0B0D10),
+            background = Color(0xFF0B0D10),
+            onBackground = Color(0xFFF1F5F9),
+            surface = Color(0xFF13161C),
+            onSurface = Color(0xFFF1F5F9),
+            surfaceVariant = Color(0xFF1B2028),
+            onSurfaceVariant = Color(0xFF94A3B8),
+            outline = Color(0x26FFFFFF),
+        )
+    } else {
+        lightColorScheme(
+            primary = accent.light,
+            onPrimary = Color.White,
+            background = Color(0xFFF5F6F8),
+            onBackground = Color(0xFF0F172A),
+            surface = Color(0xFFFFFFFF),
+            onSurface = Color(0xFF0F172A),
+            surfaceVariant = Color(0xFFF1F5F9),
+            onSurfaceVariant = Color(0xFF475569),
+            outline = Color(0x1F0F172A),
+        )
+    }
     MaterialTheme(
-        colorScheme = if (darkTheme) ObsidianDarkColors else CeramicLightColors,
+        colorScheme = colors,
         content = content,
     )
 }

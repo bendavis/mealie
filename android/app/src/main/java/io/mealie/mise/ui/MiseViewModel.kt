@@ -4,22 +4,34 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.mealie.mise.data.MiseRepository
+import io.mealie.mise.data.api.FoodItemDto
+import io.mealie.mise.data.api.NutritionDto
 import io.mealie.mise.data.api.RecipeIngredientDto
 import io.mealie.mise.data.api.RecipeInstructionDto
+import io.mealie.mise.data.api.SmartFillOutDto
+import io.mealie.mise.data.api.TimelineEventDto
+import io.mealie.mise.data.api.TimelineStatsDto
 import io.mealie.mise.data.local.CachedMealPlanEntity
 import io.mealie.mise.data.local.CachedPantryEntity
 import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.data.local.CachedShoppingItemEntity
+import io.mealie.mise.data.local.CachedShoppingListEntity
+import io.mealie.mise.ui.theme.MiseAccent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class ChatMsg(val isUser: Boolean, val text: String)
+
 class MiseViewModel(application: Application) : AndroidViewModel(application) {
     val repo = MiseRepository(application)
 
     val recipes: StateFlow<List<CachedRecipeEntity>> = repo.observeRecipes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val shoppingLists: StateFlow<List<CachedShoppingListEntity>> = repo.observeShoppingLists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val shoppingItems: StateFlow<List<CachedShoppingItemEntity>> = repo.observeShoppingItems()
@@ -33,19 +45,76 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
 
     val serverUrl = MutableStateFlow(repo.getServerUrl())
     val apiToken = MutableStateFlow(repo.getApiToken())
+    val accent = MutableStateFlow(
+        MiseAccent.entries.firstOrNull { it.name == repo.getAccentName() } ?: MiseAccent.Persimmon,
+    )
+    val darkModePref = MutableStateFlow(repo.getDarkModePref())
+
     val statusMessage = MutableStateFlow("")
-    val aiReply = MutableStateFlow("")
     val syncing = MutableStateFlow(false)
     val offlineDownloadProgress = MutableStateFlow<Pair<Int, Int>?>(null)
 
     val activeRecipe = MutableStateFlow<CachedRecipeEntity?>(null)
     val loadingDetail = MutableStateFlow(false)
 
+    val timelineStats = MutableStateFlow<TimelineStatsDto?>(null)
+    val timelineEvents = MutableStateFlow<List<TimelineEventDto>>(emptyList())
+    val allFoods = MutableStateFlow<List<FoodItemDto>>(emptyList())
+    val smartFillResult = MutableStateFlow<SmartFillOutDto?>(null)
+    val smartFillLoading = MutableStateFlow(false)
+
+    val chatMessages = MutableStateFlow<List<ChatMsg>>(emptyList())
+    val chatLoading = MutableStateFlow(false)
+
+    private var lastAutoSyncMs = 0L
+
+    init {
+        if (repo.hasCredentials()) {
+            autoSyncIfStale(force = true)
+        }
+    }
+
+    fun onAppForeground() {
+        if (repo.hasCredentials()) {
+            autoSyncIfStale(force = false)
+        }
+    }
+
+    private fun autoSyncIfStale(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoSyncMs < 45_000L) return
+        if (syncing.value) return
+        lastAutoSyncMs = now
+        viewModelScope.launch {
+            syncing.value = true
+            repo.syncAll()
+                .onSuccess {
+                    // Silently load stats and pre-cache first 25 recipe details in the background for offline use
+                    launch { repo.fetchTimelineStats().onSuccess { timelineStats.value = it } }
+                    launch { repo.downloadAllDetailsOffline(limit = 25) }
+                }
+            syncing.value = false
+        }
+    }
+
+    fun setAccent(newAccent: MiseAccent) {
+        accent.value = newAccent
+        repo.setAccentName(newAccent.name)
+    }
+
+    fun setDarkMode(mode: String) {
+        darkModePref.value = mode
+        repo.setDarkModePref(mode)
+    }
+
     fun decodeIngredients(recipe: CachedRecipeEntity?): List<RecipeIngredientDto> =
         repo.decodeIngredients(recipe?.ingredientsJson)
 
     fun decodeInstructions(recipe: CachedRecipeEntity?): List<RecipeInstructionDto> =
         repo.decodeInstructions(recipe?.instructionsJson)
+
+    fun decodeNutrition(recipe: CachedRecipeEntity?): NutritionDto? =
+        repo.decodeNutrition(recipe?.nutritionJson)
 
     fun imageUrl(recipeId: String?, imageVersion: String?): String? =
         repo.recipeImageUrl(recipeId, imageVersion)
@@ -65,10 +134,13 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { token ->
                     serverUrl.value = repo.getServerUrl()
                     apiToken.value = token
-                    statusMessage.value = "Signed in! Syncing library..."
+                    statusMessage.value = ""
+                    lastAutoSyncMs = System.currentTimeMillis()
                     repo.syncAll()
                         .onSuccess { statusMessage.value = it }
                         .onFailure { statusMessage.value = "Sync failed: ${it.message}" }
+                    launch { repo.fetchTimelineStats().onSuccess { timelineStats.value = it } }
+                    launch { repo.downloadAllDetailsOffline(limit = 25) }
                 }
                 .onFailure { statusMessage.value = "Sign-in failed: ${it.message}" }
             syncing.value = false
@@ -78,10 +150,11 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
     fun syncNow() {
         viewModelScope.launch {
             syncing.value = true
-            statusMessage.value = "Syncing with Mealie..."
+            lastAutoSyncMs = System.currentTimeMillis()
             repo.syncAll()
                 .onSuccess { statusMessage.value = it }
-                .onFailure { statusMessage.value = "Offline mode — showing cached data (${it.message})" }
+                .onFailure { statusMessage.value = "Offline — using cached data" }
+            repo.fetchTimelineStats().onSuccess { timelineStats.value = it }
             syncing.value = false
         }
     }
@@ -92,10 +165,10 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
             offlineDownloadProgress.value = 0 to 1
             repo.downloadAllDetailsOffline { done, total ->
                 offlineDownloadProgress.value = done to total
-                statusMessage.value = "Downloading offline recipes ($done / $total)..."
+                statusMessage.value = "Caching offline ($done / $total)..."
             }
                 .onSuccess { statusMessage.value = it }
-                .onFailure { statusMessage.value = "Offline download interrupted: ${it.message}" }
+                .onFailure { statusMessage.value = "Offline download paused: ${it.message}" }
             offlineDownloadProgress.value = null
             syncing.value = false
         }
@@ -113,15 +186,94 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         activeRecipe.value = null
     }
 
+    fun prefetchRecipeDetail(slug: String) {
+        viewModelScope.launch {
+            repo.loadRecipeDetail(slug)
+        }
+    }
+
+    fun fixUnscaledIngredients(recipe: CachedRecipeEntity) {
+        viewModelScope.launch {
+            statusMessage.value = "Parsing ingredients..."
+            repo.fixUnscaledIngredients(recipe)
+                .onSuccess { updated ->
+                    activeRecipe.value = updated
+                    statusMessage.value = "Parsed ingredients cleanly!"
+                }
+                .onFailure { statusMessage.value = "Parse failed: ${it.message}" }
+        }
+    }
+
     fun importUrl(url: String) {
         viewModelScope.launch {
             statusMessage.value = "Importing recipe..."
             repo.importSharedUrl(url)
                 .onSuccess { slug ->
-                    statusMessage.value = "Imported recipe: $slug"
+                    statusMessage.value = "Imported: $slug"
                     syncNow()
                 }
                 .onFailure { statusMessage.value = "Import failed: ${it.message}" }
+        }
+    }
+
+    fun toggleWantToTry(slug: String, currentlyWantToTry: Boolean) {
+        viewModelScope.launch {
+            repo.toggleWantToTry(slug, currentlyWantToTry)
+                .onSuccess { nowSaved ->
+                    if (activeRecipe.value?.slug == slug) {
+                        activeRecipe.value = activeRecipe.value?.copy(wantToTry = nowSaved)
+                    }
+                    statusMessage.value = if (nowSaved) "Added to Want to Try" else "Removed from Want to Try"
+                }
+        }
+    }
+
+    fun addMealPlan(date: String, entryType: String, recipeId: String?, title: String = "") {
+        viewModelScope.launch {
+            repo.addMealPlan(date, entryType, recipeId, title)
+                .onSuccess { statusMessage.value = "Added to Meal Plan ($date)" }
+                .onFailure { statusMessage.value = "Could not add to plan: ${it.message}" }
+        }
+    }
+
+    fun deleteMealPlan(id: Int) {
+        viewModelScope.launch {
+            repo.deleteMealPlan(id)
+        }
+    }
+
+    fun markMealPlanCooked(id: Int, rating: Int? = null, note: String? = null) {
+        viewModelScope.launch {
+            repo.markMealPlanCooked(id, rating, note)
+                .onSuccess {
+                    statusMessage.value = "Marked cooked & logged to Timeline!"
+                    repo.fetchTimelineStats().onSuccess { timelineStats.value = it }
+                }
+        }
+    }
+
+    fun runSmartFill() {
+        viewModelScope.launch {
+            smartFillLoading.value = true
+            repo.smartFillMealPlan()
+                .onSuccess { smartFillResult.value = it }
+                .onFailure { statusMessage.value = "Smart Fill unavailable: ${it.message}" }
+            smartFillLoading.value = false
+        }
+    }
+
+    fun addShoppingItem(listId: String, storeName: String, note: String, foodId: String? = null) {
+        if (note.isBlank()) return
+        viewModelScope.launch {
+            repo.addShoppingItem(listId, storeName, note, foodId)
+        }
+    }
+
+    fun addRecipeToShoppingList(listId: String, recipeId: String) {
+        viewModelScope.launch {
+            repo.addRecipeToShoppingList(listId, recipeId)
+                .onSuccess { statusMessage.value = "Added ingredients to shopping list!" }
+                .onFailure { statusMessage.value = "Could not add to list: ${it.message}" }
         }
     }
 
@@ -131,21 +283,68 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addWantToTry(slug: String) {
+    fun moveShoppingItemStore(item: CachedShoppingItemEntity, targetListId: String, targetStoreName: String) {
         viewModelScope.launch {
-            repo.markWantToTry(slug)
-                .onSuccess { statusMessage.value = "Saved to Want to Try Soon" }
-                .onFailure { statusMessage.value = "Could not update Want to Try (offline?)" }
+            repo.moveShoppingItemStore(item, targetListId, targetStoreName)
         }
     }
 
-    fun askAi(prompt: String) {
-        if (prompt.isBlank()) return
+    fun deleteShoppingItem(id: String) {
         viewModelScope.launch {
-            aiReply.value = "Thinking..."
-            repo.askKitchenAssistant(prompt)
-                .onSuccess { aiReply.value = it }
-                .onFailure { aiReply.value = "Assistant unavailable: ${it.message}" }
+            repo.deleteShoppingItem(id)
         }
+    }
+
+    fun clearCheckedItems() {
+        viewModelScope.launch {
+            shoppingItems.value.filter { it.checked }.forEach { item ->
+                repo.deleteShoppingItem(item.id)
+            }
+        }
+    }
+
+    fun setPantryStatus(foodId: String, foodName: String, status: String) {
+        viewModelScope.launch {
+            repo.setPantryStatus(foodId, foodName, status)
+        }
+    }
+
+    fun loadAllFoods() {
+        if (allFoods.value.isNotEmpty()) return
+        viewModelScope.launch {
+            repo.fetchAllFoods().onSuccess { allFoods.value = it }
+        }
+    }
+
+    fun loadTimeline() {
+        viewModelScope.launch {
+            repo.fetchTimelineStats().onSuccess { timelineStats.value = it }
+            repo.fetchTimelineEvents().onSuccess { timelineEvents.value = it }
+        }
+    }
+
+    fun sendChat(prompt: String, viewName: String, recipeSlug: String? = null) {
+        val clean = prompt.trim()
+        if (clean.isBlank() || chatLoading.value) return
+        chatMessages.value = chatMessages.value + ChatMsg(isUser = true, text = clean)
+        chatLoading.value = true
+        viewModelScope.launch {
+            repo.askKitchenAssistant(clean, viewName, recipeSlug)
+                .onSuccess { reply ->
+                    chatMessages.value = chatMessages.value + ChatMsg(isUser = false, text = reply)
+                }
+                .onFailure { err ->
+                    chatMessages.value = chatMessages.value + ChatMsg(
+                        isUser = false,
+                        text = "Assistant unavailable: ${err.message}",
+                    )
+                }
+            chatLoading.value = false
+        }
+    }
+
+    fun resetChat() {
+        chatMessages.value = emptyList()
+        viewModelScope.launch { repo.resetKitchenAssistant() }
     }
 }

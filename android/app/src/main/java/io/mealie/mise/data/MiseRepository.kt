@@ -3,16 +3,30 @@ package io.mealie.mise.data
 import android.content.Context
 import androidx.room.Room
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import io.mealie.mise.data.api.AddRecipeToListItemDto
+import io.mealie.mise.data.api.AiChatContextDto
 import io.mealie.mise.data.api.AiChatRequestDto
+import io.mealie.mise.data.api.FoodItemDto
 import io.mealie.mise.data.api.ImportUrlRequestDto
+import io.mealie.mise.data.api.MarkCookedDto
+import io.mealie.mise.data.api.MealPlanCreateDto
 import io.mealie.mise.data.api.MealieApiService
+import io.mealie.mise.data.api.NutritionDto
+import io.mealie.mise.data.api.PantryStatusUpdateDto
+import io.mealie.mise.data.api.ParseIngredientsRequestDto
+import io.mealie.mise.data.api.PatchIngredientsDto
 import io.mealie.mise.data.api.RecipeIngredientDto
 import io.mealie.mise.data.api.RecipeInstructionDto
+import io.mealie.mise.data.api.ShoppingItemCreateDto
 import io.mealie.mise.data.api.ShoppingItemUpdateDto
+import io.mealie.mise.data.api.SmartFillOutDto
+import io.mealie.mise.data.api.TimelineEventDto
+import io.mealie.mise.data.api.TimelineStatsDto
 import io.mealie.mise.data.local.CachedMealPlanEntity
 import io.mealie.mise.data.local.CachedPantryEntity
 import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.data.local.CachedShoppingItemEntity
+import io.mealie.mise.data.local.CachedShoppingListEntity
 import io.mealie.mise.data.local.MiseDatabase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.encodeToString
@@ -21,6 +35,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import java.time.LocalDate
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class MiseRepository(context: Context) {
@@ -38,6 +53,18 @@ class MiseRepository(context: Context) {
         prefs.getString("server_url", "https://mealie.davis.ninja") ?: "https://mealie.davis.ninja"
 
     fun getApiToken(): String = prefs.getString("api_token", "") ?: ""
+
+    fun getAccentName(): String = prefs.getString("accent_name", "Persimmon") ?: "Persimmon"
+    fun setAccentName(name: String) {
+        prefs.edit().putString("accent_name", name).apply()
+    }
+
+    fun getDarkModePref(): String = prefs.getString("dark_mode", "system") ?: "system"
+    fun setDarkModePref(mode: String) {
+        prefs.edit().putString("dark_mode", mode).apply()
+    }
+
+    fun hasCredentials(): Boolean = getServerUrl().isNotBlank() && getApiToken().isNotBlank()
 
     fun saveCredentials(url: String, token: String) {
         prefs.edit()
@@ -58,7 +85,7 @@ class MiseRepository(context: Context) {
         val token = tokenOverride ?: getApiToken()
         val client = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder().apply {
                     if (token.isNotBlank()) {
@@ -86,6 +113,7 @@ class MiseRepository(context: Context) {
     }
 
     fun observeRecipes(): Flow<List<CachedRecipeEntity>> = dao.observeRecipes()
+    fun observeShoppingLists(): Flow<List<CachedShoppingListEntity>> = dao.observeShoppingLists()
     fun observeShoppingItems(): Flow<List<CachedShoppingItemEntity>> = dao.observeShoppingItems()
     fun observeMealPlans(): Flow<List<CachedMealPlanEntity>> = dao.observeMealPlans()
     fun observePantry(): Flow<List<CachedPantryEntity>> = dao.observePantry()
@@ -100,6 +128,11 @@ class MiseRepository(context: Context) {
         return runCatching { json.decodeFromString<List<RecipeInstructionDto>>(raw) }.getOrDefault(emptyList())
     }
 
+    fun decodeNutrition(raw: String?): NutritionDto? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<NutritionDto>(raw) }.getOrNull()
+    }
+
     suspend fun flushPendingShoppingMutations(): Int {
         val pending = dao.getPendingShoppingItems()
         if (pending.isEmpty()) return 0
@@ -107,16 +140,27 @@ class MiseRepository(context: Context) {
         var flushed = 0
         for (item in pending) {
             runCatching {
-                api.updateShoppingItem(
-                    item.id,
-                    ShoppingItemUpdateDto(
-                        id = item.id,
-                        shoppingListId = item.shoppingListId,
-                        checked = item.checked,
-                        note = item.display,
-                    ),
-                )
-                dao.markShoppingItemSynced(item.id)
+                if (item.id.startsWith("local-")) {
+                    api.createShoppingItem(
+                        ShoppingItemCreateDto(
+                            shoppingListId = item.shoppingListId,
+                            note = item.display,
+                            checked = item.checked,
+                        ),
+                    )
+                    dao.deleteShoppingItemLocal(item.id)
+                } else {
+                    api.updateShoppingItem(
+                        item.id,
+                        ShoppingItemUpdateDto(
+                            id = item.id,
+                            shoppingListId = item.shoppingListId,
+                            checked = item.checked,
+                            note = item.display,
+                        ),
+                    )
+                    dao.markShoppingItemSynced(item.id)
+                }
                 flushed++
             }
         }
@@ -127,7 +171,12 @@ class MiseRepository(context: Context) {
         val api = createApi()
         val flushed = flushPendingShoppingMutations()
 
-        // 1. Paginate through recipes (preserve already-downloaded offline details!)
+        // 0. Want-to-try IDs
+        val wttIds = runCatching {
+            api.getWantToTry().map { it.recipeId }.toSet()
+        }.getOrDefault(emptySet())
+
+        // 1. Paginate through recipes (preserving already-downloaded offline details)
         var page = 1
         var totalSynced = 0
         while (page <= 40) {
@@ -141,15 +190,19 @@ class MiseRepository(context: Context) {
                     name = dto.name,
                     description = dto.description,
                     imageVersion = dto.image,
-                    totalTime = dto.totalTime,
+                    totalTime = dto.totalTime ?: dto.performTime,
                     recipeYield = existing?.recipeYield,
+                    recipeServings = existing?.recipeServings,
                     rating = dto.rating,
                     calories = dto.nutrition?.calories ?: existing?.calories,
                     protein = dto.nutrition?.proteinContent ?: existing?.protein,
+                    nutritionJson = dto.nutrition?.let { json.encodeToString(it) } ?: existing?.nutritionJson,
+                    categoriesText = dto.recipeCategory.joinToString(", ") { it.name },
+                    tagsText = dto.tags.joinToString(", ") { it.name },
                     ingredientsJson = existing?.ingredientsJson,
                     instructionsJson = existing?.instructionsJson,
                     detailSynced = existing?.detailSynced ?: false,
-                    wantToTry = existing?.wantToTry ?: false,
+                    wantToTry = dto.id in wttIds || (wttIds.isEmpty() && existing?.wantToTry == true),
                 )
             }
             dao.upsertRecipes(entities)
@@ -159,9 +212,12 @@ class MiseRepository(context: Context) {
         }
 
         // 2. Shopping lists + items (with real store names)
-        val listNames = runCatching {
-            api.getShoppingLists().items.associate { it.id to (it.name ?: "List") }
-        }.getOrDefault(emptyMap())
+        val lists = runCatching { api.getShoppingLists().items }.getOrDefault(emptyList())
+        if (lists.isNotEmpty()) {
+            dao.clearShoppingLists()
+            dao.upsertShoppingLists(lists.map { CachedShoppingListEntity(it.id, it.name ?: "List") })
+        }
+        val listNames = lists.associate { it.id to (it.name ?: "List") }
         val items = api.getShoppingItems(perPage = 500).items
         dao.clearSyncedShoppingItems()
         dao.upsertShoppingItems(
@@ -177,10 +233,10 @@ class MiseRepository(context: Context) {
             },
         )
 
-        // 3. Upcoming 14-day meal plan
+        // 3. Meal plan (past 2 days through next 14 days)
         val today = LocalDate.now()
         val plans = runCatching {
-            api.getMealPlans(today.toString(), today.plusDays(14).toString()).items
+            api.getMealPlans(today.minusDays(2).toString(), today.plusDays(14).toString()).items
         }.getOrDefault(emptyList())
         dao.clearMealPlans()
         dao.upsertMealPlans(
@@ -202,7 +258,7 @@ class MiseRepository(context: Context) {
         runCatching {
             val statuses = api.getPantryStatuses().statuses
             if (statuses.isNotEmpty()) {
-                val foods = api.getFoods(perPage = 300).items.associateBy { it.id }
+                val foods = api.getFoods(perPage = 500).items.associateBy { it.id }
                 dao.clearPantry()
                 dao.upsertPantry(
                     statuses.mapNotNull { (foodId, status) ->
@@ -213,13 +269,13 @@ class MiseRepository(context: Context) {
             }
         }
 
-        val flushNote = if (flushed > 0) " · pushed $flushed offline changes" else ""
-        "Synced $totalSynced recipes, ${items.size} list items, ${plans.size} planned meals$flushNote"
+        val flushNote = if (flushed > 0) " · pushed $flushed offline edits" else ""
+        "Synced $totalSynced recipes$flushNote"
     }
 
-    suspend fun loadRecipeDetail(slug: String): CachedRecipeEntity? {
+    suspend fun loadRecipeDetail(slug: String, forceRefresh: Boolean = false): CachedRecipeEntity? {
         val cached = dao.getRecipeBySlug(slug)
-        if (cached != null && cached.detailSynced) {
+        if (!forceRefresh && cached != null && cached.detailSynced) {
             return cached
         }
         return runCatching {
@@ -230,11 +286,15 @@ class MiseRepository(context: Context) {
                 name = detail.name,
                 description = detail.description,
                 imageVersion = detail.image,
-                totalTime = detail.totalTime,
+                totalTime = detail.totalTime ?: detail.performTime,
                 recipeYield = detail.recipeYield,
+                recipeServings = detail.recipeServings,
                 rating = detail.rating,
                 calories = detail.nutrition?.calories,
                 protein = detail.nutrition?.proteinContent,
+                nutritionJson = detail.nutrition?.let { json.encodeToString(it) },
+                categoriesText = detail.recipeCategory.joinToString(", ") { it.name },
+                tagsText = detail.tags.joinToString(", ") { it.name },
                 ingredientsJson = json.encodeToString(detail.recipeIngredient),
                 instructionsJson = json.encodeToString(detail.recipeInstructions),
                 detailSynced = true,
@@ -245,9 +305,12 @@ class MiseRepository(context: Context) {
         }.getOrElse { cached }
     }
 
-    suspend fun downloadAllDetailsOffline(onProgress: (done: Int, total: Int) -> Unit): Result<String> = runCatching {
-        val unsynced = dao.getUnsyncedDetailRecipes()
-        if (unsynced.isEmpty()) return@runCatching "All cached recipes are already downloaded for offline use!"
+    suspend fun downloadAllDetailsOffline(
+        limit: Int = Int.MAX_VALUE,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Result<String> = runCatching {
+        val unsynced = dao.getUnsyncedDetailRecipes().take(limit)
+        if (unsynced.isEmpty()) return@runCatching "All cached recipes are ready offline"
         val api = createApi()
         var done = 0
         for (rec in unsynced) {
@@ -257,8 +320,10 @@ class MiseRepository(context: Context) {
                     rec.copy(
                         imageVersion = detail.image ?: rec.imageVersion,
                         recipeYield = detail.recipeYield,
+                        recipeServings = detail.recipeServings,
                         calories = detail.nutrition?.calories ?: rec.calories,
                         protein = detail.nutrition?.proteinContent ?: rec.protein,
+                        nutritionJson = detail.nutrition?.let { json.encodeToString(it) } ?: rec.nutritionJson,
                         ingredientsJson = json.encodeToString(detail.recipeIngredient),
                         instructionsJson = json.encodeToString(detail.recipeInstructions),
                         detailSynced = true,
@@ -268,35 +333,189 @@ class MiseRepository(context: Context) {
             done++
             onProgress(done, unsynced.size)
         }
-        "Downloaded $done full recipes for offline cooking!"
+        "Downloaded $done full recipes for offline use"
+    }
+
+    suspend fun fixUnscaledIngredients(recipe: CachedRecipeEntity): Result<CachedRecipeEntity> = runCatching {
+        val api = createApi()
+        val orig = decodeIngredients(recipe.ingredientsJson)
+        val rawLines = orig.map { (it.originalText ?: it.note ?: it.display ?: "").trim() }
+        var parsed: List<RecipeIngredientDto>? = null
+        for (parser in listOf("openai", "nlp", "brute")) {
+            val attempt = runCatching {
+                api.parseIngredients(ParseIngredientsRequestDto(parser = parser, ingredients = rawLines))
+            }.getOrNull()
+            if (attempt != null && attempt.size == orig.size) {
+                parsed = attempt.map { it.ingredient }
+                break
+            }
+        }
+        val fixed = parsed ?: error("Could not parse ingredients")
+        val merged = orig.mapIndexed { idx, old ->
+            val p = fixed[idx]
+            old.copy(
+                quantity = p.quantity ?: old.quantity ?: 0.0,
+                unit = p.unit ?: old.unit,
+                food = p.food ?: old.food,
+                note = p.note ?: "",
+                originalText = old.originalText ?: rawLines[idx],
+                disableAmount = false,
+            )
+        }
+        val saved = api.patchRecipeIngredients(recipe.slug, PatchIngredientsDto(merged))
+        val updated = recipe.copy(
+            ingredientsJson = json.encodeToString(saved.recipeIngredient),
+            detailSynced = true,
+        )
+        dao.upsertRecipe(updated)
+        updated
     }
 
     suspend fun importSharedUrl(url: String): Result<String> = runCatching {
-        createApi().importRecipeUrl(ImportUrlRequestDto(url))
+        createApi().importRecipeUrl(ImportUrlRequestDto(url.trim()))
     }
 
-    suspend fun markWantToTry(slug: String): Result<Unit> = runCatching {
-        createApi().addWantToTry(slug)
+    suspend fun toggleWantToTry(slug: String, currentlyWantToTry: Boolean): Result<Boolean> = runCatching {
+        val next = !currentlyWantToTry
+        dao.setWantToTryLocal(slug, next)
+        if (next) createApi().addWantToTry(slug) else createApi().removeWantToTry(slug)
+        next
+    }
+
+    suspend fun addMealPlan(date: String, entryType: String, recipeId: String?, title: String = ""): Result<Unit> = runCatching {
+        val created = createApi().createMealPlan(
+            MealPlanCreateDto(date = date, entryType = entryType, title = title, recipeId = recipeId),
+        )
+        dao.upsertMealPlans(
+            listOf(
+                CachedMealPlanEntity(
+                    id = created.id,
+                    date = created.date,
+                    entryType = created.entryType,
+                    title = created.recipe?.name ?: created.title ?: title,
+                    recipeId = created.recipe?.id ?: created.recipeId,
+                    recipeSlug = created.recipe?.slug,
+                    recipeImage = created.recipe?.image,
+                    cooked = created.cooked,
+                ),
+            ),
+        )
+    }
+
+    suspend fun deleteMealPlan(id: Int): Result<Unit> = runCatching {
+        dao.deleteMealPlanLocal(id)
+        createApi().deleteMealPlan(id)
+    }
+
+    suspend fun markMealPlanCooked(id: Int, rating: Int? = null, note: String? = null): Result<Unit> = runCatching {
+        dao.setMealPlanCookedLocal(id, true)
+        createApi().markMealPlanCooked(id, MarkCookedDto(cooked = true, createTimelineEvent = true, note = note, rating = rating))
+    }
+
+    suspend fun smartFillMealPlan(): Result<SmartFillOutDto> = runCatching {
+        createApi().smartFillMealPlan()
+    }
+
+    suspend fun addShoppingItem(listId: String, storeName: String, note: String, foodId: String? = null): Result<Unit> = runCatching {
+        val tempId = "local-${UUID.randomUUID()}"
+        dao.upsertShoppingItem(
+            CachedShoppingItemEntity(
+                id = tempId,
+                shoppingListId = listId,
+                storeName = storeName,
+                display = note.trim(),
+                checked = false,
+                pendingSync = true,
+            ),
+        )
+        runCatching {
+            createApi().createShoppingItem(
+                ShoppingItemCreateDto(shoppingListId = listId, note = note.trim(), foodId = foodId),
+            )
+            dao.deleteShoppingItemLocal(tempId)
+            syncAll()
+        }
+    }
+
+    suspend fun addRecipeToShoppingList(listId: String, recipeId: String): Result<Unit> = runCatching {
+        createApi().addRecipesToShoppingList(listId, listOf(AddRecipeToListItemDto(recipeId = recipeId)))
+        syncAll()
     }
 
     suspend fun toggleShoppingItemOffline(item: CachedShoppingItemEntity, checked: Boolean) {
         dao.toggleShoppingItemOffline(item.id, checked)
-        // Best-effort immediate push; stays queued in Room if offline
-        runCatching {
-            createApi().updateShoppingItem(
-                item.id,
-                ShoppingItemUpdateDto(
-                    id = item.id,
-                    shoppingListId = item.shoppingListId,
-                    checked = checked,
-                    note = item.display,
-                ),
-            )
-            dao.markShoppingItemSynced(item.id)
+        if (!item.id.startsWith("local-")) {
+            runCatching {
+                createApi().updateShoppingItem(
+                    item.id,
+                    ShoppingItemUpdateDto(
+                        id = item.id,
+                        shoppingListId = item.shoppingListId,
+                        checked = checked,
+                        note = item.display,
+                    ),
+                )
+                dao.markShoppingItemSynced(item.id)
+            }
         }
     }
 
-    suspend fun askKitchenAssistant(prompt: String): Result<String> = runCatching {
-        createApi().chatKitchenAssistant(AiChatRequestDto(prompt)).reply
+    suspend fun moveShoppingItemStore(item: CachedShoppingItemEntity, targetListId: String, targetStoreName: String) {
+        dao.moveShoppingItemOffline(item.id, targetListId, targetStoreName)
+        if (!item.id.startsWith("local-")) {
+            runCatching {
+                createApi().updateShoppingItem(
+                    item.id,
+                    ShoppingItemUpdateDto(
+                        id = item.id,
+                        shoppingListId = targetListId,
+                        checked = item.checked,
+                        note = item.display,
+                    ),
+                )
+                dao.markShoppingItemSynced(item.id)
+            }
+        }
+    }
+
+    suspend fun deleteShoppingItem(id: String) {
+        dao.deleteShoppingItemLocal(id)
+        if (!id.startsWith("local-")) {
+            runCatching { createApi().deleteShoppingItem(id) }
+        }
+    }
+
+    suspend fun setPantryStatus(foodId: String, foodName: String, status: String): Result<Unit> = runCatching {
+        if (status == "out") {
+            dao.deletePantryItemLocal(foodId)
+        } else {
+            dao.upsertPantryItem(CachedPantryEntity(foodId = foodId, name = foodName, status = status))
+        }
+        createApi().setPantryStatus(foodId, PantryStatusUpdateDto(status))
+    }
+
+    suspend fun fetchAllFoods(): Result<List<FoodItemDto>> = runCatching {
+        createApi().getFoods(perPage = 500).items
+    }
+
+    suspend fun fetchTimelineStats(): Result<TimelineStatsDto> = runCatching {
+        createApi().getTimelineStats()
+    }
+
+    suspend fun fetchTimelineEvents(): Result<List<TimelineEventDto>> = runCatching {
+        createApi().getTimelineEvents(page = 1, perPage = 40).items
+    }
+
+    suspend fun askKitchenAssistant(prompt: String, view: String, recipeSlug: String?): Result<String> = runCatching {
+        createApi().chatKitchenAssistant(
+            AiChatRequestDto(
+                message = prompt,
+                context = AiChatContextDto(view = view, recipeSlug = recipeSlug),
+            ),
+        ).reply
+    }
+
+    suspend fun resetKitchenAssistant() {
+        runCatching { createApi().resetKitchenAssistant() }
     }
 }

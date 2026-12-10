@@ -19,13 +19,23 @@ data class CachedRecipeEntity(
     val imageVersion: String? = null,
     val totalTime: String?,
     val recipeYield: String? = null,
+    val recipeServings: Double? = null,
     val rating: Float?,
     val calories: String? = null,
     val protein: String? = null,
+    val nutritionJson: String? = null,
+    val categoriesText: String = "",
+    val tagsText: String = "",
     val ingredientsJson: String? = null,
     val instructionsJson: String? = null,
     val detailSynced: Boolean = false,
     val wantToTry: Boolean = false,
+)
+
+@Entity(tableName = "cached_shopping_lists")
+data class CachedShoppingListEntity(
+    @PrimaryKey val id: String,
+    val name: String,
 )
 
 @Entity(tableName = "cached_shopping_items")
@@ -74,6 +84,18 @@ interface MiseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecipe(recipe: CachedRecipeEntity)
 
+    @Query("UPDATE cached_recipes SET wantToTry = :wantToTry WHERE slug = :slug")
+    suspend fun setWantToTryLocal(slug: String, wantToTry: Boolean)
+
+    @Query("SELECT * FROM cached_shopping_lists ORDER BY name ASC")
+    fun observeShoppingLists(): Flow<List<CachedShoppingListEntity>>
+
+    @Query("DELETE FROM cached_shopping_lists")
+    suspend fun clearShoppingLists()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertShoppingLists(lists: List<CachedShoppingListEntity>)
+
     @Query("SELECT * FROM cached_shopping_items ORDER BY checked ASC, storeName ASC, display ASC")
     fun observeShoppingItems(): Flow<List<CachedShoppingItemEntity>>
 
@@ -86,8 +108,17 @@ interface MiseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertShoppingItems(items: List<CachedShoppingItemEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertShoppingItem(item: CachedShoppingItemEntity)
+
+    @Query("DELETE FROM cached_shopping_items WHERE id = :id")
+    suspend fun deleteShoppingItemLocal(id: String)
+
     @Query("UPDATE cached_shopping_items SET checked = :checked, pendingSync = 1 WHERE id = :id")
     suspend fun toggleShoppingItemOffline(id: String, checked: Boolean)
+
+    @Query("UPDATE cached_shopping_items SET shoppingListId = :listId, storeName = :storeName, pendingSync = 1 WHERE id = :id")
+    suspend fun moveShoppingItemOffline(id: String, listId: String, storeName: String)
 
     @Query("UPDATE cached_shopping_items SET pendingSync = 0 WHERE id = :id")
     suspend fun markShoppingItemSynced(id: String)
@@ -101,6 +132,12 @@ interface MiseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMealPlans(plans: List<CachedMealPlanEntity>)
 
+    @Query("DELETE FROM cached_meal_plans WHERE id = :id")
+    suspend fun deleteMealPlanLocal(id: Int)
+
+    @Query("UPDATE cached_meal_plans SET cooked = :cooked WHERE id = :id")
+    suspend fun setMealPlanCookedLocal(id: Int, cooked: Boolean)
+
     @Query("SELECT * FROM cached_pantry ORDER BY status DESC, name ASC")
     fun observePantry(): Flow<List<CachedPantryEntity>>
 
@@ -109,16 +146,23 @@ interface MiseDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPantry(items: List<CachedPantryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPantryItem(item: CachedPantryEntity)
+
+    @Query("DELETE FROM cached_pantry WHERE foodId = :foodId")
+    suspend fun deletePantryItemLocal(foodId: String)
 }
 
 @Database(
     entities = [
         CachedRecipeEntity::class,
+        CachedShoppingListEntity::class,
         CachedShoppingItemEntity::class,
         CachedMealPlanEntity::class,
         CachedPantryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class MiseDatabase : RoomDatabase() {
