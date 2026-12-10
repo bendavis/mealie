@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.ui.MiseViewModel
+import io.mealie.mise.ui.RecipeSort
 import io.mealie.mise.ui.theme.MiseCard
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -92,27 +94,6 @@ private enum class RecipeViewMode(val label: String) {
     Swipe("Swipe"),
 }
 
-private enum class RecipeSort(val label: String) {
-    Name("A–Z"),
-    Protein("Protein"),
-    Calories("Calories"),
-    Time("Fastest"),
-    Rating("Top Rated"),
-}
-
-private fun parseMinutes(raw: String?): Int {
-    if (raw.isNullOrBlank()) return 9999
-    val h = Regex("(\\d+)\\s*h", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-    val m = Regex("(\\d+)\\s*m", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-    if (h > 0 || m > 0) return h * 60 + m
-    return Regex("(\\d+)").find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 9999
-}
-
-private fun parseNum(raw: String?): Double {
-    if (raw.isNullOrBlank()) return 0.0
-    return Regex("(\\d+(?:\\.\\d+)?)").find(raw)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecipesScreen(
@@ -121,43 +102,18 @@ fun RecipesScreen(
     onOpenPlan: () -> Unit = {},
 ) {
     val recipes by viewModel.recipes.collectAsState()
-    var query by remember { mutableStateOf("") }
+    // The text field owns its value synchronously (no IME lag); the ViewModel debounces + filters off-main.
+    var query by rememberSaveable { mutableStateOf(viewModel.recipeQuery.value) }
+    LaunchedEffect(Unit) { viewModel.setRecipeQuery(query) } // re-sync after process-death restore
     var viewMode by remember { mutableStateOf(RecipeViewMode.Cards) }
-    var quickFilter by remember { mutableStateOf<String?>(null) }
-    var sortBy by remember { mutableStateOf(RecipeSort.Name) }
+    val quickFilter by viewModel.recipeQuickFilter.collectAsState()
+    val sortBy by viewModel.recipeSort.collectAsState()
     var showImportDialog by remember { mutableStateOf(false) }
     var importUrlDraft by remember { mutableStateOf("") }
 
     val wantToTryCount = remember(recipes) { recipes.count { it.wantToTry } }
 
-    val filtered = remember(recipes, query, quickFilter, sortBy) {
-        var list = recipes
-        when (quickFilter) {
-            "want-to-try" -> list = list.filter { it.wantToTry }
-            "under30" -> list = list.filter { parseMinutes(it.totalTime) <= 30 }
-            "top-rated" -> list = list.filter { (it.rating ?: 0f) >= 4f }
-        }
-        val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (tokens.isNotEmpty()) {
-            list = list.filter { rec ->
-                val hay = "${rec.name} ${rec.description.orEmpty()} ${rec.categoriesText} ${rec.tagsText} ${rec.ingredientsJson.orEmpty()}".lowercase()
-                tokens.all { tok ->
-                    if (tok.startsWith("-") && tok.length > 1) {
-                        !hay.contains(tok.removePrefix("-"))
-                    } else {
-                        hay.contains(tok)
-                    }
-                }
-            }
-        }
-        when (sortBy) {
-            RecipeSort.Name -> list.sortedBy { it.name.lowercase() }
-            RecipeSort.Protein -> list.sortedByDescending { parseNum(it.protein) }
-            RecipeSort.Calories -> list.sortedBy { val c = parseNum(it.calories); if (c <= 0) 99999.0 else c }
-            RecipeSort.Time -> list.sortedBy { parseMinutes(it.totalTime) }
-            RecipeSort.Rating -> list.sortedByDescending { it.rating ?: 0f }
-        }
-    }
+    val filtered by viewModel.filteredRecipes.collectAsState()
 
     if (showImportDialog) {
         AlertDialog(
@@ -195,13 +151,19 @@ fun RecipesScreen(
         ) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    query = it
+                    viewModel.setRecipeQuery(it)
+                },
                 placeholder = { Text("Search ${recipes.size} recipes (-exclude)...") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(onClick = {
+                            query = ""
+                            viewModel.setRecipeQuery("")
+                        }) {
                             Icon(Icons.Outlined.Close, contentDescription = "Clear")
                         }
                     }
@@ -232,23 +194,23 @@ fun RecipesScreen(
             }
             FilterChip(
                 selected = quickFilter == "want-to-try",
-                onClick = { quickFilter = if (quickFilter == "want-to-try") null else "want-to-try" },
+                onClick = { viewModel.toggleRecipeQuickFilter("want-to-try") },
                 label = { Text("@want-to-try ($wantToTryCount)") },
             )
             FilterChip(
                 selected = quickFilter == "under30",
-                onClick = { quickFilter = if (quickFilter == "under30") null else "under30" },
+                onClick = { viewModel.toggleRecipeQuickFilter("under30") },
                 label = { Text("@under30") },
             )
             FilterChip(
                 selected = quickFilter == "top-rated",
-                onClick = { quickFilter = if (quickFilter == "top-rated") null else "top-rated" },
+                onClick = { viewModel.toggleRecipeQuickFilter("top-rated") },
                 label = { Text("@top-rated") },
             )
             RecipeSort.entries.forEach { s ->
                 FilterChip(
                     selected = sortBy == s,
-                    onClick = { sortBy = s },
+                    onClick = { viewModel.setRecipeSort(s) },
                     label = { Text("Sort: ${s.label}") },
                 )
             }

@@ -17,18 +17,44 @@ import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.data.local.CachedShoppingItemEntity
 import io.mealie.mise.data.local.CachedShoppingListEntity
 import io.mealie.mise.ui.theme.MiseAccent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class ChatMsg(val isUser: Boolean, val text: String)
 
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class MiseViewModel(application: Application) : AndroidViewModel(application) {
     val repo = MiseRepository(application)
 
     val recipes: StateFlow<List<CachedRecipeEntity>> = repo.observeRecipes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // Recipe browser state. Sorting runs once per (library, sort) change; each keystroke only re-filters the
+    // already-sorted list against the precomputed searchIndex, debounced and off the main thread.
+    val recipeQuery = MutableStateFlow("")
+    val recipeQuickFilter = MutableStateFlow<String?>(null)
+    val recipeSort = MutableStateFlow(RecipeSort.Name)
+
+    private val sortedRecipes = combine(recipes, recipeSort) { list, sort -> sortRecipes(list, sort) }
+        .flowOn(Dispatchers.Default)
+
+    val filteredRecipes: StateFlow<List<CachedRecipeEntity>> = combine(
+        sortedRecipes,
+        recipeQuery.debounce { if (it.isBlank()) 0L else SEARCH_DEBOUNCE_MS },
+        recipeQuickFilter,
+    ) { sorted, query, quick -> Triple(sorted, query, quick) }
+        .mapLatest { (sorted, query, quick) -> filterRecipes(sorted, query, quick) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val shoppingLists: StateFlow<List<CachedShoppingListEntity>> = repo.observeShoppingLists()
@@ -67,10 +93,13 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
     val chatLoading = MutableStateFlow(false)
 
     private var lastAutoSyncMs = 0L
+    private var lastDetailPrefetchMs = 0L
 
     init {
         if (repo.hasCredentials()) {
-            autoSyncIfStale(force = true)
+            // Cold start: sync unless a sync finished moments ago (e.g. process recreated); the sync itself is an
+            // incremental delta, so this is one small page of recipes rather than the whole library.
+            autoSyncIfStale(force = false)
         }
     }
 
@@ -82,19 +111,41 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun autoSyncIfStale(force: Boolean) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastAutoSyncMs < 45_000L) return
+        val lastSync = maxOf(lastAutoSyncMs, repo.lastSyncCompletedMs())
+        if (!force && now - lastSync < AUTO_SYNC_COOLDOWN_MS) return
         if (syncing.value) return
         lastAutoSyncMs = now
         viewModelScope.launch {
             syncing.value = true
             repo.syncAll()
                 .onSuccess {
-                    // Silently load stats and pre-cache first 25 recipe details in the background for offline use
                     launch { repo.fetchTimelineStats().onSuccess { timelineStats.value = it } }
-                    launch { repo.downloadAllDetailsOffline(limit = 25) }
+                    maybePrefetchDetails()
                 }
             syncing.value = false
         }
+    }
+
+    /** Background top-up of offline details, at most every 30 min and only when something is missing. */
+    private fun maybePrefetchDetails() {
+        val now = System.currentTimeMillis()
+        if (now - lastDetailPrefetchMs < DETAIL_PREFETCH_COOLDOWN_MS) return
+        lastDetailPrefetchMs = now
+        viewModelScope.launch {
+            if (repo.countUnsyncedDetails() > 0) repo.downloadAllDetailsOffline(limit = 25)
+        }
+    }
+
+    fun setRecipeQuery(q: String) {
+        recipeQuery.value = q
+    }
+
+    fun toggleRecipeQuickFilter(id: String) {
+        recipeQuickFilter.value = if (recipeQuickFilter.value == id) null else id
+    }
+
+    fun setRecipeSort(sort: RecipeSort) {
+        recipeSort.value = sort
     }
 
     fun setAccent(newAccent: MiseAccent) {
@@ -140,7 +191,7 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
                         .onSuccess { statusMessage.value = it }
                         .onFailure { statusMessage.value = "Sync failed: ${it.message}" }
                     launch { repo.fetchTimelineStats().onSuccess { timelineStats.value = it } }
-                    launch { repo.downloadAllDetailsOffline(limit = 25) }
+                    maybePrefetchDetails()
                 }
                 .onFailure { statusMessage.value = "Sign-in failed: ${it.message}" }
             syncing.value = false
@@ -154,6 +205,21 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
             repo.syncAll()
                 .onSuccess { statusMessage.value = it }
                 .onFailure { statusMessage.value = "Offline — using cached data" }
+            repo.fetchTimelineStats().onSuccess { timelineStats.value = it }
+            syncing.value = false
+        }
+    }
+
+    /** Settings → full library refresh: re-downloads every recipe summary and prunes server-side deletions. */
+    fun fullResync() {
+        if (syncing.value) return
+        viewModelScope.launch {
+            syncing.value = true
+            statusMessage.value = "Refreshing full library..."
+            lastAutoSyncMs = System.currentTimeMillis()
+            repo.fullResync()
+                .onSuccess { statusMessage.value = it }
+                .onFailure { statusMessage.value = "Full refresh failed: ${it.message}" }
             repo.fetchTimelineStats().onSuccess { timelineStats.value = it }
             syncing.value = false
         }
@@ -370,6 +436,12 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
                 }
             chatLoading.value = false
         }
+    }
+
+    companion object {
+        private const val AUTO_SYNC_COOLDOWN_MS = 300_000L
+        private const val DETAIL_PREFETCH_COOLDOWN_MS = 30 * 60_000L
+        private const val SEARCH_DEBOUNCE_MS = 120L
     }
 
     fun resetChat() {

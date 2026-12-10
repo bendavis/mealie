@@ -21,7 +21,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.room.Room
 import io.mealie.mise.MainActivity
 import io.mealie.mise.data.local.MiseDatabase
 import io.mealie.mise.ui.theme.MisePersimmonDark
@@ -29,16 +28,11 @@ import kotlinx.coroutines.flow.first
 
 class ShoppingListWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val db = Room.databaseBuilder(
-            context.applicationContext,
-            MiseDatabase::class.java,
-            "mise_mealie.db",
-        ).fallbackToDestructiveMigration().build()
+        val db = MiseDatabase.get(context)
 
         val items = runCatching {
             db.miseDao().observeShoppingItems().first().filter { !it.checked }
         }.getOrDefault(emptyList())
-        db.close()
 
         provideContent {
             Column(

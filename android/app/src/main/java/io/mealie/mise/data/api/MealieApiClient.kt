@@ -47,6 +47,7 @@ data class RecipeSummaryDto(
     val nutrition: NutritionDto? = null,
     val recipeCategory: List<TagOrCatDto> = emptyList(),
     val tags: List<TagOrCatDto> = emptyList(),
+    val updatedAt: String? = null,
 )
 
 @Serializable
@@ -93,6 +94,7 @@ data class RecipeDetailDto(
     val tags: List<TagOrCatDto> = emptyList(),
     val recipeIngredient: List<RecipeIngredientDto> = emptyList(),
     val recipeInstructions: List<RecipeInstructionDto> = emptyList(),
+    val updatedAt: String? = null,
 )
 
 @Serializable
@@ -323,6 +325,8 @@ interface MealieApiService {
         @Query("page") page: Int = 1,
         @Query("perPage") perPage: Int = 100,
         @Query("search") search: String? = null,
+        @Query("orderBy") orderBy: String? = null,
+        @Query("orderDirection") orderDirection: String? = null,
     ): RecipePageDto
 
     @GET("/api/recipes/{slug}")
