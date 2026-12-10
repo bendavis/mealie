@@ -49,6 +49,7 @@ import io.mealie.mise.ui.MiseViewModel
 fun ListsScreen(
     viewModel: MiseViewModel,
     initialStore: String? = null,
+    isExpanded: Boolean = false,
 ) {
     val shoppingLists by viewModel.shoppingLists.collectAsState()
     val shoppingItems by viewModel.shoppingItems.collectAsState()
@@ -203,10 +204,26 @@ fun ListsScreen(
                             }
                         }
                         if (shoppingLists.size > 1) {
-                            AssistChip(
-                                onClick = { movingItem = item },
-                                label = { Text(item.storeName) },
-                            )
+                            if (isExpanded && shoppingLists.size <= 4) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    shoppingLists.forEach { st ->
+                                        FilterChip(
+                                            selected = st.id == item.shoppingListId,
+                                            onClick = {
+                                                if (st.id != item.shoppingListId) {
+                                                    viewModel.moveShoppingItemStore(item, st.id, st.name)
+                                                }
+                                            },
+                                            label = { Text(st.name) },
+                                        )
+                                    }
+                                }
+                            } else {
+                                AssistChip(
+                                    onClick = { movingItem = item },
+                                    label = { Text(item.storeName) },
+                                )
+                            }
                         }
                         if (!storeMode) {
                             IconButton(onClick = { viewModel.deleteShoppingItem(item.id) }) {

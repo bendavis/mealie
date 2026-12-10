@@ -42,6 +42,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun HomeScreen(
     viewModel: MiseViewModel,
+    isExpanded: Boolean = false,
     onOpenPlan: () -> Unit,
     onOpenLists: (String?) -> Unit,
     onOpenPantry: () -> Unit,
@@ -116,121 +117,137 @@ fun HomeScreen(
             }
         }
 
-        // Card 1: Tonight's Dinner (with photo)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "● TONIGHT'S DINNER",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                if (tonightMeal != null) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        val img = viewModel.imageUrl(tonightMeal.recipeId, tonightMeal.recipeImage)
-                        if (img != null) {
-                            AsyncImage(
-                                model = img,
-                                contentDescription = tonightMeal.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(80.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tonightMeal.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!tonightMeal.recipeSlug.isNullOrBlank()) {
-                                    Button(onClick = { viewModel.openRecipe(tonightMeal.recipeSlug) }) {
-                                        Text("Open & Cook")
+        // Card 1: Tonight's Dinner + Card 2: Shopping Lists (2-column Bento when unfolded on Z Fold!)
+        val dinnerCard: @Composable (Modifier) -> Unit = { mod ->
+            Card(modifier = mod) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "● TONIGHT'S DINNER",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (tonightMeal != null) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            val img = viewModel.imageUrl(tonightMeal.recipeId, tonightMeal.recipeImage)
+                            if (img != null) {
+                                AsyncImage(
+                                    model = img,
+                                    contentDescription = tonightMeal.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(80.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tonightMeal.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!tonightMeal.recipeSlug.isNullOrBlank()) {
+                                        Button(onClick = { viewModel.openRecipe(tonightMeal.recipeSlug) }) {
+                                            Text("Open & Cook")
+                                        }
                                     }
-                                }
-                                OutlinedButton(onClick = onOpenPlan) {
-                                    Text("Planner")
+                                    OutlinedButton(onClick = onOpenPlan) {
+                                        Text("Planner")
+                                    }
                                 }
                             }
                         }
-                    }
-                } else {
-                    Text(
-                        text = "Nothing planned tonight",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Pick a dish or run Smart Fill in the planner to use up leftover ingredients.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(onClick = onOpenPlan) {
-                        Text("Plan Tonight")
+                    } else {
+                        Text(
+                            text = "Nothing planned tonight",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Pick a dish or run Smart Fill in the planner to use up leftover ingredients.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(onClick = onOpenPlan) {
+                            Text("Plan Tonight")
+                        }
                     }
                 }
             }
         }
 
-        // Card 2: Multi-List Shopping Switcher
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "SHOPPING LISTS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "All Stores →",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { onOpenLists(null) },
-                    )
-                }
-                if (shoppingLists.isEmpty()) {
-                    Text(
-                        text = "${shoppingItems.count { !it.checked }} items to buy across your lists",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else {
-                    shoppingLists.take(5).forEach { list ->
-                        val count = shoppingItems.count { it.shoppingListId == list.id && !it.checked }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onOpenLists(list.name) }
-                                .padding(vertical = 6.dp, horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(list.name, fontWeight = FontWeight.Medium)
-                            Text(
-                                text = "$count items →",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+        val listsCard: @Composable (Modifier) -> Unit = { mod ->
+            Card(modifier = mod) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "SHOPPING LISTS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "All Stores →",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { onOpenLists(null) },
+                        )
+                    }
+                    if (shoppingLists.isEmpty()) {
+                        Text(
+                            text = "${shoppingItems.count { !it.checked }} items to buy across your lists",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        shoppingLists.take(5).forEach { list ->
+                            val count = shoppingItems.count { it.shoppingListId == list.id && !it.checked }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onOpenLists(list.name) }
+                                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(list.name, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "$count items →",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+
+        if (isExpanded) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                dinnerCard(Modifier.weight(1f))
+                listsCard(Modifier.weight(1f))
+            }
+        } else {
+            dinnerCard(Modifier.fillMaxWidth())
+            listsCard(Modifier.fillMaxWidth())
         }
 
         // Card 3: Pantry Restock Radar (1:1 with MiseHomeHero)

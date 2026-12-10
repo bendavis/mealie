@@ -1,11 +1,20 @@
 package io.mealie.mise.ui.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 // Mise Ceramic (Light) & Obsidian (Dark) + Signal Accents
 val MisePersimmonLight = Color(0xFFE85D04)
@@ -37,7 +46,8 @@ fun MiseTheme(
             onSurface = Color(0xFFF1F5F9),
             surfaceVariant = Color(0xFF1B2028),
             onSurfaceVariant = Color(0xFF94A3B8),
-            outline = Color(0x26FFFFFF),
+            outline = Color(0x28FFFFFF),
+            outlineVariant = Color(0x18FFFFFF),
         )
     } else {
         lightColorScheme(
@@ -49,11 +59,31 @@ fun MiseTheme(
             onSurface = Color(0xFF0F172A),
             surfaceVariant = Color(0xFFF1F5F9),
             onSurfaceVariant = Color(0xFF475569),
-            outline = Color(0x1F0F172A),
+            outline = Color(0x220F172A),
+            outlineVariant = Color(0x140F172A),
         )
     }
     MaterialTheme(
         colorScheme = colors,
         content = content,
     )
+}
+
+/** Flat Swiss Utility 1dp-bordered surface matching Mise Web's aesthetic. */
+@Composable
+fun MiseCard(
+    modifier: Modifier = Modifier,
+    padding: Dp = 14.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.padding(padding), content = content)
+    }
 }

@@ -115,6 +115,7 @@ fun RecipeDetailScreen(
     recipe: CachedRecipeEntity?,
     loading: Boolean,
     viewModel: MiseViewModel,
+    isExpanded: Boolean = false,
     onBack: () -> Unit,
 ) {
     val shoppingLists by viewModel.shoppingLists.collectAsState()
@@ -283,85 +284,150 @@ fun RecipeDetailScreen(
         }
         if (recipe == null) return@Scaffold
 
-        // Full-Screen Step-by-Step Cook Cockpit
+        // Full-Screen Step-by-Step Cook Cockpit (2-Pane on unfolded Z Fold: Steps + Live Scaled Ingredients!)
         if (cookMode && instructions.isNotEmpty()) {
             val step = instructions[activeCookStep.coerceIn(0, instructions.lastIndex)]
             val detectedSec = detectStepSeconds(step.text)
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (timerSecondsLeft > 0 || timerRunning) {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val mins = timerSecondsLeft / 60
-                            val secs = timerSecondsLeft % 60
-                            Text(
-                                text = "⏱ %02d:%02d".format(mins, secs),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { timerRunning = !timerRunning }) {
-                                    Text(if (timerRunning) "Pause" else "Resume")
-                                }
-                                TextButton(onClick = { timerRunning = false; timerSecondsLeft = 0 }) {
-                                    Text("Reset")
-                                }
-                            }
-                        }
-                    }
-                }
+            var showIngTabMobile by remember { mutableStateOf(false) }
 
-                Text(
-                    text = "STEP ${activeCookStep + 1} OF ${instructions.size}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                )
-                Card(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (!step.title.isNullOrBlank()) {
-                            Text(step.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Text(step.text, style = MaterialTheme.typography.headlineSmall)
-                        if (detectedSec != null) {
-                            FilledTonalButton(onClick = {
-                                timerSecondsLeft = detectedSec
-                                timerRunning = true
-                            }) {
-                                Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text("Start ${detectedSec / 60}m Timer")
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            val stepPane: @Composable (Modifier) -> Unit = { mod ->
+                Column(
+                    modifier = mod,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = { if (activeCookStep > 0) activeCookStep-- },
-                        enabled = activeCookStep > 0,
-                    ) {
-                        Text("← Prev Step")
+                    if (timerSecondsLeft > 0 || timerRunning) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val mins = timerSecondsLeft / 60
+                                val secs = timerSecondsLeft % 60
+                                Text(
+                                    text = "⏱ %02d:%02d".format(mins, secs),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { timerRunning = !timerRunning }) {
+                                        Text(if (timerRunning) "Pause" else "Resume")
+                                    }
+                                    TextButton(onClick = { timerRunning = false; timerSecondsLeft = 0 }) {
+                                        Text("Reset")
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Button(
-                        onClick = {
-                            if (activeCookStep < instructions.lastIndex) activeCookStep++ else cookMode = false
-                        },
+
+                    Text(
+                        text = "STEP ${activeCookStep + 1} OF ${instructions.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Card(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (!step.title.isNullOrBlank()) {
+                                Text(step.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            Text(step.text, style = MaterialTheme.typography.headlineSmall)
+                            if (detectedSec != null) {
+                                FilledTonalButton(onClick = {
+                                    timerSecondsLeft = detectedSec
+                                    timerRunning = true
+                                }) {
+                                    Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Text("Start ${detectedSec / 60}m Timer")
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(if (activeCookStep < instructions.lastIndex) "Next Step →" else "Finish Cooking")
+                        OutlinedButton(
+                            onClick = { if (activeCookStep > 0) activeCookStep-- },
+                            enabled = activeCookStep > 0,
+                        ) { Text("← Prev") }
+                        Button(
+                            onClick = {
+                                if (activeCookStep < instructions.lastIndex) activeCookStep++ else cookMode = false
+                            },
+                        ) { Text(if (activeCookStep < instructions.lastIndex) "Next →" else "Finish") }
+                    }
+                }
+            }
+
+            val ingPane: @Composable (Modifier) -> Unit = { mod ->
+                Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "INGREDIENTS (SERVES $targetServings)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        itemsIndexed(ingredients) { idx, ing ->
+                            val checked = checkedIngredients[idx] == true
+                            val qty = ing.quantity?.takeIf { it > 0.0 }?.let { it * scale }
+                            val text = if (qty != null && (ing.unit?.name != null || ing.food?.name != null)) {
+                                listOfNotNull(formatFraction(qty), ing.unit?.name, ing.food?.name, ing.note?.takeIf { it.isNotBlank() }).joinToString(" ")
+                            } else {
+                                ing.display ?: ing.note ?: ing.originalText ?: ing.food?.name ?: ""
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { checkedIngredients[idx] = !checked }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = { checkedIngredients[idx] = it })
+                                Text(text = text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                if (ing.food?.id != null && ing.food.name != null) {
+                                    TextButton(onClick = {
+                                        viewModel.setPantryStatus(ing.food.id, ing.food.name, "low")
+                                    }) { Text("Low") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isExpanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    stepPane(Modifier.weight(1.15f))
+                    ingPane(Modifier.weight(0.85f))
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !showIngTabMobile, onClick = { showIngTabMobile = false }, label = { Text("Step ${activeCookStep + 1}") })
+                        FilterChip(selected = showIngTabMobile, onClick = { showIngTabMobile = true }, label = { Text("Ingredients (${ingredients.size})") })
+                    }
+                    if (showIngTabMobile) {
+                        ingPane(Modifier.weight(1f).fillMaxWidth())
+                    } else {
+                        stepPane(Modifier.weight(1f).fillMaxWidth())
                     }
                 }
             }
