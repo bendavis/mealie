@@ -1,10 +1,13 @@
 package io.mealie.mise.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
@@ -52,32 +53,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.ui.MiseViewModel
 import io.mealie.mise.ui.theme.MiseCard
+import kotlinx.coroutines.launch
 import java.time.LocalDate
-import kotlin.math.roundToInt
+import kotlin.math.abs
 
 private enum class RecipeViewMode(val label: String) {
     Cards("Cards"),
@@ -411,16 +418,24 @@ private fun SwipeDiscoveryDeck(
     onOpenPlan: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { 105.dp.toPx() }
+    val flyOutPx = with(density) { 520.dp.toPx() }
+
     var index by remember(recipes.size) { mutableIntStateOf(0) }
     val history = remember { mutableStateListOf<Int>() }
     val sessionQueued = remember { mutableStateListOf<CachedRecipeEntity>() }
-    var dragOffsetX by remember(index) { mutableFloatStateOf(0f) }
-    val animatedOffsetX by animateFloatAsState(targetValue = dragOffsetX, label = "swipeX")
+    var animatingOut by remember { mutableStateOf(false) }
+
+    val offsetX = remember { Animatable(0f) }
+    val offsetY = remember { Animatable(0f) }
 
     val current = recipes.getOrNull(index)
+    val nextCard = recipes.getOrNull(index + 1)
 
     LaunchedEffect(index, recipes.size) {
-        for (offset in 0..2) {
+        for (offset in 0..3) {
             val target = recipes.getOrNull(index + offset)
             if (target != null && !target.detailSynced) {
                 viewModel.prefetchRecipeDetail(target.slug)
@@ -428,204 +443,170 @@ private fun SwipeDiscoveryDeck(
         }
     }
 
+    fun flingCard(direction: Int, action: () -> Unit) {
+        if (animatingOut) return
+        animatingOut = true
+        scope.launch {
+            offsetX.animateTo(direction * flyOutPx, animationSpec = tween(durationMillis = 200))
+            action()
+            history.add(index)
+            index++
+            offsetX.snapTo(0f)
+            offsetY.snapTo(0f)
+            animatingOut = false
+        }
+    }
+
     fun doPass() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        history.add(index)
-        dragOffsetX = 0f
-        index++
+        flingCard(-1) {}
     }
 
     fun doWant(rec: CachedRecipeEntity) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (!rec.wantToTry) viewModel.toggleWantToTry(rec.slug, false)
-        if (sessionQueued.none { it.id == rec.id }) sessionQueued.add(0, rec)
-        history.add(index)
-        dragOffsetX = 0f
-        index++
+        flingCard(1) {
+            if (!rec.wantToTry) viewModel.toggleWantToTry(rec.slug, false)
+            if (sessionQueued.none { it.id == rec.id }) sessionQueued.add(0, rec)
+        }
     }
 
     fun doTonight(rec: CachedRecipeEntity) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        viewModel.addMealPlan(LocalDate.now().toString(), "dinner", rec.id, rec.name)
-        history.add(index)
-        dragOffsetX = 0f
-        index++
+        flingCard(1) {
+            viewModel.addMealPlan(LocalDate.now().toString(), "dinner", rec.id, rec.name)
+            if (sessionQueued.none { it.id == rec.id }) sessionQueued.add(0, rec)
+        }
     }
 
-    val cardContent: @Composable (Modifier) -> Unit = { mod ->
-        if (current == null) {
-            MiseCard(modifier = mod.fillMaxWidth(), padding = 24.dp) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("Reviewed all ${recipes.size} recipes", style = MaterialTheme.typography.titleMedium)
-                    OutlinedButton(onClick = { index = 0; history.clear() }) { Text("Start Over") }
+    val dragProgress = (abs(offsetX.value) / swipeThresholdPx).coerceIn(0f, 1f)
+
+    val deckStage: @Composable (Modifier) -> Unit = { mod ->
+        Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (current == null) {
+                MiseCard(modifier = Modifier.fillMaxWidth().weight(1f), padding = 24.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text("Reviewed all ${recipes.size} recipes", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(onClick = { index = 0; history.clear() }) { Text("Start Over") }
+                    }
                 }
-            }
-        } else {
-            val ingredients = remember(current.ingredientsJson) { viewModel.decodeIngredients(current) }
-            val rotation = (animatedOffsetX / 30f).coerceIn(-12f, 12f)
-
-            Surface(
-                modifier = mod
-                    .fillMaxWidth()
-                    .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
-                    .rotate(rotation)
-                    .pointerInput(current.id) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                when {
-                                    dragOffsetX > 140f -> doWant(current)
-                                    dragOffsetX < -140f -> doPass()
-                                    else -> dragOffsetX = 0f
-                                }
-                            },
-                            onDragCancel = { dragOffsetX = 0f },
-                            onHorizontalDrag = { _, dragAmount ->
-                                dragOffsetX += dragAmount
-                            },
-                        )
-                    },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            ) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Box {
-                        val img = viewModel.imageUrl(current.id, current.imageVersion)
-                        if (img != null) {
-                            AsyncImage(
-                                model = img,
-                                contentDescription = current.name,
-                                contentScale = ContentScale.Crop,
+            } else {
+                // 2-Card Physics Stack (back card scales up smoothly as you drag the top card!)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (nextCard != null) {
+                        key(nextCard.id) {
+                            val backScale = 0.94f + (0.06f * dragProgress)
+                            val backAlpha = 0.72f + (0.28f * dragProgress)
+                            SwipeRecipeCardBody(
+                                recipe = nextCard,
+                                cardIndex = index + 2,
+                                total = recipes.size,
+                                viewModel = viewModel,
+                                keepAlpha = 0f,
+                                passAlpha = 0f,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(220.dp)
-                                    .clickable { viewModel.openRecipe(current.slug) },
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = backScale
+                                        scaleY = backScale
+                                        alpha = backAlpha
+                                    },
+                                onOpenRecipe = {},
                             )
                         }
-                        if (animatedOffsetX > 60f) {
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(14.dp)
-                                    .rotate(-10f),
-                                color = Color(0xE6FFFFFF),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(2.dp, Color(0xFF16A34A)),
-                            ) {
-                                Text(
-                                    text = "WANT TO TRY",
-                                    color = Color(0xFF16A34A),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        } else if (animatedOffsetX < -60f) {
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(14.dp)
-                                    .rotate(10f),
-                                color = Color(0xE6FFFFFF),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(2.dp, Color(0xFFDC2626)),
-                            ) {
-                                Text(
-                                    text = "PASS",
-                                    color = Color(0xFFDC2626),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                        Box(
+                    }
+
+                    key(current.id) {
+                        val keepAlpha = ((offsetX.value - 24f) / swipeThresholdPx).coerceIn(0f, 1f)
+                        val passAlpha = ((-offsetX.value - 24f) / swipeThresholdPx).coerceIn(0f, 1f)
+
+                        SwipeRecipeCardBody(
+                            recipe = current,
+                            cardIndex = index + 1,
+                            total = recipes.size,
+                            viewModel = viewModel,
+                            keepAlpha = keepAlpha,
+                            passAlpha = passAlpha,
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(10.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xB80B0D10))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "${index + 1} / ${recipes.size}",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                        }
-                    }
-
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = current.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { viewModel.openRecipe(current.slug) },
-                        )
-                        val meta = listOfNotNull(
-                            current.totalTime?.takeIf { it.isNotBlank() },
-                            current.calories?.takeIf { it.isNotBlank() }?.let { "$it kcal" },
-                            current.protein?.takeIf { it.isNotBlank() }?.let { "${it}g P" },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-
-                        if (ingredients.isNotEmpty()) {
-                            Text(
-                                text = "INGREDIENTS (${ingredients.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                ingredients.take(8).forEach { ing ->
-                                    val label = ing.food?.name ?: ing.display ?: ing.note ?: ""
-                                    if (label.isNotBlank()) {
-                                        AssistChip(onClick = {}, label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                                    }
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationX = offsetX.value
+                                    translationY = offsetY.value * 0.25f
+                                    rotationZ = (offsetX.value / 24f).coerceIn(-14f, 14f)
                                 }
-                                if (ingredients.size > 8) {
-                                    AssistChip(onClick = { viewModel.openRecipe(current.slug) }, label = { Text("+${ingredients.size - 8} more") })
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (history.isNotEmpty()) {
-                                        index = history.removeAt(history.lastIndex)
-                                        dragOffsetX = 0f
-                                    }
+                                .pointerInput(current.id) {
+                                    val velocityTracker = VelocityTracker()
+                                    detectDragGestures(
+                                        onDragStart = { velocityTracker.resetTracking() },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                            if (!animatingOut) {
+                                                scope.launch {
+                                                    offsetX.snapTo(offsetX.value + dragAmount.x)
+                                                    offsetY.snapTo(offsetY.value + dragAmount.y)
+                                                }
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (animatingOut) return@detectDragGestures
+                                            val vx = velocityTracker.calculateVelocity().x
+                                            when {
+                                                offsetX.value > swipeThresholdPx || vx > 750f -> doWant(current)
+                                                offsetX.value < -swipeThresholdPx || vx < -750f -> doPass()
+                                                else -> {
+                                                    scope.launch {
+                                                        launch { offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) }
+                                                        launch { offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            scope.launch {
+                                                launch { offsetX.animateTo(0f, spring()) }
+                                                launch { offsetY.animateTo(0f, spring()) }
+                                            }
+                                        },
+                                    )
                                 },
-                                enabled = history.isNotEmpty(),
-                            ) {
-                                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo")
-                            }
-                            OutlinedButton(onClick = { doPass() }) { Text("Pass") }
-                            FilledTonalButton(onClick = { doTonight(current) }) { Text("Tonight") }
-                            Button(onClick = { doWant(current) }) { Text("Want") }
-                        }
+                            onOpenRecipe = { viewModel.openRecipe(current.slug) },
+                        )
                     }
+                }
+
+                // Fixed bottom action dock (never scrolls or fights drag!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (history.isNotEmpty() && !animatingOut) {
+                                index = history.removeAt(history.lastIndex)
+                                scope.launch {
+                                    offsetX.snapTo(0f)
+                                    offsetY.snapTo(0f)
+                                }
+                            }
+                        },
+                        enabled = history.isNotEmpty() && !animatingOut,
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo")
+                    }
+                    OutlinedButton(onClick = { doPass() }, enabled = !animatingOut) { Text("✕ Pass") }
+                    FilledTonalButton(onClick = { doTonight(current) }, enabled = !animatingOut) { Text("Tonight") }
+                    Button(onClick = { doWant(current) }, enabled = !animatingOut) { Text("Want →") }
                 }
             }
         }
@@ -657,34 +638,36 @@ private fun SwipeDiscoveryDeck(
                 )
             } else {
                 Spacer(modifier = Modifier.height(6.dp))
-                sessionQueued.forEach { rec ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.openRecipe(rec.slug) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val img = viewModel.imageUrl(rec.id, rec.imageVersion)
-                        if (img != null) {
-                            AsyncImage(
-                                model = img,
-                                contentDescription = rec.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)),
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(sessionQueued, key = { it.id }) { rec ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.openRecipe(rec.slug) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val img = viewModel.imageUrl(rec.id, rec.imageVersion)
+                            if (img != null) {
+                                AsyncImage(
+                                    model = img,
+                                    contentDescription = rec.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)),
+                                )
+                            }
+                            Text(
+                                text = rec.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                        }
-                        Text(
-                            text = rec.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { sessionQueued.remove(rec) }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
+                            IconButton(onClick = { sessionQueued.remove(rec) }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
@@ -693,22 +676,235 @@ private fun SwipeDiscoveryDeck(
     }
 
     if (isExpanded) {
-        // Foldable Z Fold 2-column Swipe Deck (1:1 with Desktop Web!)
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            cardContent(Modifier.weight(1.25f).fillMaxHeight())
-            queueContent(Modifier.weight(0.75f))
+            deckStage(Modifier.weight(1.25f).fillMaxHeight())
+            queueContent(Modifier.weight(0.75f).fillMaxHeight())
         }
     } else {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            cardContent(Modifier.weight(1f, fill = false))
-            if (sessionQueued.isNotEmpty()) {
-                queueContent(Modifier.fillMaxWidth())
+        deckStage(Modifier.fillMaxSize())
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SwipeRecipeCardBody(
+    recipe: CachedRecipeEntity,
+    cardIndex: Int,
+    total: Int,
+    viewModel: MiseViewModel,
+    keepAlpha: Float,
+    passAlpha: Float,
+    modifier: Modifier = Modifier,
+    onOpenRecipe: () -> Unit,
+) {
+    val ingredients = remember(recipe.ingredientsJson) { viewModel.decodeIngredients(recipe) }
+    val borderColor = when {
+        keepAlpha > 0.15f -> Color(0xFF16A34A).copy(alpha = 0.4f + keepAlpha * 0.6f)
+        passAlpha > 0.15f -> Color(0xFFDC2626).copy(alpha = 0.4f + passAlpha * 0.6f)
+        else -> MaterialTheme.colorScheme.outline
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (keepAlpha > 0.15f || passAlpha > 0.15f) 2.dp else 1.dp, borderColor),
+        shadowElevation = 2.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Full-bleed Hero Photo with Title Gradient Overlay
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1.15f)
+                    .clickable(onClick = onOpenRecipe),
+            ) {
+                val img = viewModel.imageUrl(recipe.id, recipe.imageVersion)
+                if (img != null) {
+                    AsyncImage(
+                        model = img,
+                        contentDescription = recipe.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                }
+
+                // Bottom scrim for legible title
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xCC0B0D10)),
+                            ),
+                        ),
+                )
+
+                // Counter pill
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xB80B0D10))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "$cardIndex / $total",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+
+                // WANT TO TRY stamp
+                if (keepAlpha > 0.05f) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(18.dp)
+                            .rotate(-12f)
+                            .alpha(keepAlpha),
+                        color = Color(0xEBFFFFFF),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(2.5.dp, Color(0xFF16A34A)),
+                    ) {
+                        Text(
+                            text = "WANT TO TRY",
+                            color = Color(0xFF16A34A),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                // PASS stamp
+                if (passAlpha > 0.05f) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(18.dp)
+                            .rotate(12f)
+                            .alpha(passAlpha),
+                        color = Color(0xEBFFFFFF),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(2.5.dp, Color(0xFFDC2626)),
+                    ) {
+                        Text(
+                            text = "PASS",
+                            color = Color(0xFFDC2626),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                // Title & meta anchored cleanly over bottom scrim
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(14.dp),
+                ) {
+                    Text(
+                        text = recipe.name,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = listOfNotNull(
+                        recipe.totalTime?.takeIf { it.isNotBlank() },
+                        recipe.calories?.takeIf { it.isNotBlank() }?.let { "$it kcal" },
+                        recipe.protein?.takeIf { it.isNotBlank() }?.let { "${it}g P" },
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            color = Color(0xFFFFB284),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+
+            // Compact scannable Ingredients footer (zero scroll conflict!)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (ingredients.isNotEmpty()) {
+                    Text(
+                        text = "INGREDIENTS (${ingredients.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        maxLines = 2,
+                    ) {
+                        ingredients.take(6).forEach { ing ->
+                            val label = ing.food?.name ?: ing.display ?: ing.note ?: ""
+                            if (label.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (ingredients.size > 6) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            ) {
+                                Text(
+                                    text = "+${ingredients.size - 6} more",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = recipe.description?.takeIf { it.isNotBlank() } ?: "Tap photo to view full recipe",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
