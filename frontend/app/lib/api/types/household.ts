@@ -287,6 +287,19 @@ export interface SetPermissions {
   canInvite?: boolean;
   canOrganize?: boolean;
 }
+export interface PantryFoodCreate {
+  name: string;
+}
+export interface PantryProductOut {
+  barcode: string;
+  name: string;
+  brands: string | null;
+  quantity: string | null;
+  details: {
+    [k: string]: unknown;
+  };
+  source: string;
+}
 export interface ShoppingListAddRecipeParams {
   recipeIncrementQuantity?: number;
   recipeIngredients?: RecipeIngredient[] | null;

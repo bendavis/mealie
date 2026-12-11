@@ -31,6 +31,8 @@ admin_mcp = "/api/admin/mcp"
 """`/api/admin/mcp`"""
 admin_mcp_ask_ai_restart = "/api/admin/mcp/ask-ai/restart"
 """`/api/admin/mcp/ask-ai/restart`"""
+admin_open_food_facts = "/api/admin/open-food-facts"
+"""`/api/admin/open-food-facts`"""
 admin_users = "/api/admin/users"
 """`/api/admin/users`"""
 admin_users_password_reset_token = "/api/admin/users/password-reset-token"
@@ -133,6 +135,10 @@ households_mealplans_today = "/api/households/mealplans/today"
 """`/api/households/mealplans/today`"""
 households_members = "/api/households/members"
 """`/api/households/members`"""
+households_pantry_foods = "/api/households/pantry/foods"
+"""`/api/households/pantry/foods`"""
+households_pantry_statuses = "/api/households/pantry/statuses"
+"""`/api/households/pantry/statuses`"""
 households_permissions = "/api/households/permissions"
 """`/api/households/permissions`"""
 households_preferences = "/api/households/preferences"
@@ -466,6 +472,11 @@ def households_mealplans_item_id(item_id):
 def households_mealplans_rules_item_id(item_id):
     """`/api/households/mealplans/rules/{item_id}`"""
     return f"{prefix}/households/mealplans/rules/{item_id}"
+
+
+def households_pantry_barcodes_barcode(barcode):
+    """`/api/households/pantry/barcodes/{barcode}`"""
+    return f"{prefix}/households/pantry/barcodes/{barcode}"
 
 
 def households_pantry_food_id(food_id):

@@ -73,6 +73,21 @@ Keep the ACP volume outside `/app` and separate from Mealie's application data.
 The entrypoint restricts both data directories to their respective container users.
 Set `ACP_HOME` to use a different directory for the agent volume.
 
+## Use Open Food Facts
+
+1. Open **Site Settings → Open Food Facts** as an administrator.
+2. Enter the sign-in password for `https://openfood.example.com/mcp`.
+   To use an existing `food:read` OAuth token, select **Use an OAuth Access Token** and enter the token.
+3. Select **Connect**.
+
+In the Android app, open **More → Pantry → Scan Barcode**. Scan the package or enter its barcode. Review the product and select **Add to Pantry**.
+Mealie adds the food to your household's stock. To create a food in the group, you need permission to organize the group.
+
+In Ask AI, use an ACP provider to look up packaged foods, nutrition labels, and US price observations. The public Mealie MCP switch can remain off.
+
+API clients with a Mealie access token can call `GET /api/households/pantry/barcodes/{barcode}` for the product label and source data. Keep leading zeros in the barcode.
+To mark the product in stock, send its name in a JSON body to `POST /api/households/pantry/foods`.
+
 ## Connect a client
 
 1. Add a remote MCP connection in your client's connector settings.

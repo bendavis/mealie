@@ -404,6 +404,12 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun lookupPantryBarcode(barcode: String) = repo.lookupPantryBarcode(barcode)
+
+    suspend fun addPantryFood(name: String) = repo.addPantryFood(name).onSuccess { food ->
+        if (allFoods.value.none { it.id == food.id }) allFoods.value += food
+    }
+
     fun loadAllFoods() {
         if (allFoods.value.isNotEmpty()) return
         viewModelScope.launch {
