@@ -126,6 +126,13 @@ export interface McpSettingResponse {
   acp_status: "disabled" | "starting" | "running" | "restarting" | "unavailable";
   acp_configuration_error: string | null;
 }
+export interface OpenFoodFactsSettingsOut {
+  configured: boolean;
+}
+export interface OpenFoodFactsSettingsUpdate {
+  credential: string;
+  credentialType?: "password" | "access_token";
+}
 export interface OrganizeFixItem {
   original: string;
   normalizedQuantity: number | null;

@@ -1,7 +1,11 @@
 from collections.abc import Sequence
 
 from pydantic import UUID4
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import Table, delete, func, select, update
+from sqlalchemy.dialects.postgresql import Insert as PostgresInsert
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import Insert as SQLiteInsert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import joinedload, with_expression
 
 from mealie.db.models.household.shopping_list import ShoppingListItem
@@ -17,6 +21,10 @@ from .repository_generic import GroupRepositoryGeneric
 
 
 class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodModel]):
+    def _insert(self, table: Table) -> PostgresInsert | SQLiteInsert:
+        insert = postgres_insert if self.session.get_bind().dialect.name == "postgresql" else sqlite_insert
+        return insert(table)
+
     def _query(self, override_schema=None, with_options=True):
         q = super()._query(override_schema=override_schema, with_options=with_options)
         count_sq = (
@@ -62,35 +70,47 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
         if self.get_one(food_id) is None:
             return None
 
-        link = households_to_ingredient_foods.c
-        is_set = self.session.execute(
-            select(link.food_id).where(link.food_id == food_id, link.household_id == household_id)
-        ).first()
-
         if stock_status == "out":
-            if is_set:
-                self.session.execute(
-                    delete(households_to_ingredient_foods).where(
-                        link.food_id == food_id, link.household_id == household_id
-                    )
-                )
+            link = households_to_ingredient_foods.c
+            self.session.execute(
+                delete(households_to_ingredient_foods).where(link.food_id == food_id, link.household_id == household_id)
+            )
         else:
-            normalized = "low" if stock_status == "low" else "in_stock"
-            if is_set:
-                self.session.execute(
-                    update(households_to_ingredient_foods)
-                    .where(link.food_id == food_id, link.household_id == household_id)
-                    .values(stock_status=normalized)
-                )
-            else:
-                self.session.execute(
-                    insert(households_to_ingredient_foods).values(
-                        food_id=food_id, household_id=household_id, stock_status=normalized
-                    )
-                )
+            self._upsert_stock_status(food_id, household_id, "low" if stock_status == "low" else "in_stock")
 
         self.session.commit()
         self.session.expire_all()
+        return self.get_one(food_id)
+
+    def _upsert_stock_status(self, food_id: UUID4, household_id: UUID4, stock_status: str) -> None:
+        insert = self._insert(households_to_ingredient_foods)
+        self.session.execute(
+            insert.values(food_id=food_id, household_id=household_id, stock_status=stock_status).on_conflict_do_update(
+                index_elements=["household_id", "food_id"], set_={"stock_status": stock_status}
+            )
+        )
+
+    def add_to_pantry(
+        self, name: str, group_id: UUID4, household_id: UUID4, *, can_create: bool
+    ) -> IngredientFoodOut | None:
+        table = IngredientFoodModel.__table__
+        food_id = self.session.scalar(
+            select(IngredientFoodModel.id)
+            .where(IngredientFoodModel.group_id == group_id, func.lower(IngredientFoodModel.name) == name.lower())
+            .order_by((IngredientFoodModel.name == name).desc(), IngredientFoodModel.id)
+            .limit(1)
+        )
+        if food_id is None:
+            if not can_create:
+                return None
+            insert = self._insert(table)
+            food_id = self.session.execute(
+                insert.values(name=name, name_normalized=IngredientFoodModel.normalize(name), group_id=group_id)
+                .on_conflict_do_update(index_elements=["name", "group_id"], set_={"name": insert.excluded.name})
+                .returning(table.c.id)
+            ).scalar_one()
+        self._upsert_stock_status(food_id, household_id, "in_stock")
+        self.session.commit()
         return self.get_one(food_id)
 
     def set_on_hand(self, food_id: UUID4, household_id: UUID4, on_hand: bool) -> IngredientFoodOut | None:

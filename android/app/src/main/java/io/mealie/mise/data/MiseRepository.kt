@@ -13,6 +13,8 @@ import io.mealie.mise.data.api.MealPlanEntryDto
 import io.mealie.mise.data.api.MealieApiService
 import io.mealie.mise.data.api.NutritionDto
 import io.mealie.mise.data.api.PantryStatusUpdateDto
+import io.mealie.mise.data.api.PantryFoodCreateDto
+import io.mealie.mise.data.api.PantryProductDto
 import io.mealie.mise.data.api.ParseIngredientsRequestDto
 import io.mealie.mise.data.api.PatchIngredientsDto
 import io.mealie.mise.data.api.RecipeIngredientDto
@@ -36,7 +38,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -441,18 +445,17 @@ class MiseRepository(context: Context) {
     }
 
     private suspend fun syncPantry(api: MealieApiService) {
-        runCatching {
-            val statuses = api.getPantryStatuses().statuses
-            if (statuses.isNotEmpty()) {
-                val foods = api.getFoods(perPage = 500).items.associateBy { it.id }
+        pantryMutex.withLock {
+            runCatching {
+                val statuses = api.getPantryStatuses().statuses
+                val foods = if (statuses.isEmpty()) emptyMap() else api.getFoods(perPage = 500).items.associateBy { it.id }
+                val items = statuses.map { (foodId, status) ->
+                    val food = foods[foodId] ?: api.getFood(foodId)
+                    CachedPantryEntity(foodId = foodId, name = food.name, status = status)
+                }
                 db.withTransaction {
                     dao.clearPantry()
-                    dao.upsertPantry(
-                        statuses.mapNotNull { (foodId, status) ->
-                            val foodName = foods[foodId]?.name ?: return@mapNotNull null
-                            CachedPantryEntity(foodId = foodId, name = foodName, status = status)
-                        },
-                    )
+                    dao.upsertPantry(items)
                 }
             }
         }
@@ -753,16 +756,30 @@ class MiseRepository(context: Context) {
     }
 
     suspend fun setPantryStatus(foodId: String, foodName: String, status: String): Result<Unit> = ioCatching {
-        if (status == "out") {
-            dao.deletePantryItemLocal(foodId)
-        } else {
-            dao.upsertPantryItem(CachedPantryEntity(foodId = foodId, name = foodName, status = status))
+        pantryMutex.withLock {
+            if (status == "out") {
+                dao.deletePantryItemLocal(foodId)
+            } else {
+                dao.upsertPantryItem(CachedPantryEntity(foodId = foodId, name = foodName, status = status))
+            }
+            createApi().setPantryStatus(foodId, PantryStatusUpdateDto(status))
         }
-        createApi().setPantryStatus(foodId, PantryStatusUpdateDto(status))
     }
 
     suspend fun fetchAllFoods(): Result<List<FoodItemDto>> = ioCatching {
         createApi().getFoods(perPage = 500).items
+    }
+
+    suspend fun lookupPantryBarcode(barcode: String): Result<PantryProductDto> = ioCatching {
+        createApi().lookupPantryBarcode(barcode)
+    }
+
+    suspend fun addPantryFood(name: String): Result<FoodItemDto> = ioCatching {
+        pantryMutex.withLock {
+            val food = createApi().addPantryFood(PantryFoodCreateDto(name))
+            dao.upsertPantryItem(CachedPantryEntity(foodId = food.id, name = food.name, status = "in_stock"))
+            food
+        }
     }
 
     suspend fun fetchTimelineStats(): Result<TimelineStatsDto> = ioCatching {
@@ -790,6 +807,7 @@ class MiseRepository(context: Context) {
         withContext(Dispatchers.IO) { runCatching { block() } }
 
     companion object {
+        private val pantryMutex = Mutex()
         private const val KEY_LAST_RECIPE_SYNC = "last_recipe_sync_iso"
         private const val KEY_LAST_SYNC_MS = "last_sync_completed_ms"
         private const val RECIPE_PAGE_SIZE = 100

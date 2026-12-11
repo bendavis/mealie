@@ -21,6 +21,7 @@ from mealie.db.db_setup import session_context
 from mealie.db.models.server.mcp import AskAiConversation
 from mealie.db.models.users.users import User
 from mealie.mcp.oauth import SCOPES, ask_ai_provider, ask_ai_provider_for_user
+from mealie.mcp.open_food_facts import FOOD_MCP_NAME, FOOD_MCP_PATH
 from mealie.schema.ai.mise_ai import (
     AiChatMessage,
     AiChatPermission,
@@ -32,6 +33,7 @@ from mealie.schema.ai.mise_ai import (
 from mealie.schema.user import PrivateUser
 from mealie.services.ai.acp_agent import COMMANDS, SOCKET_DIR, agent_environment
 from mealie.services.ai.acp_process import AcpError, AcpProcess, AcpRequestError, Json
+from mealie.services.household_services.open_food_facts import PRODUCTS_TOOL
 
 logger = logging.getLogger(__name__)
 type AgentStatus = Literal["disabled", "starting", "running", "restarting", "unavailable"]
@@ -102,6 +104,10 @@ def permission_tool(tool_call: Json) -> tuple[Literal["mcp", "web_search"], str]
         name = name or raw.get("tool")
         if isinstance(name, str) and name in TOOL_SCOPES:
             return "mcp", name
+    if name == f"mcp__{FOOD_MCP_NAME}__{PRODUCTS_TOOL}" or (
+        server == FOOD_MCP_NAME and (name or raw.get("tool")) == PRODUCTS_TOOL
+    ):
+        return "mcp", "Open Food Facts product lookup"
     if kind == "search" and (
         name in ("WebSearch", "web_search", "search_web", "google_search")
         or raw.get("type") in ("webSearch", "web_search")
@@ -419,7 +425,13 @@ class AskAiAcp:
                     "name": "mealie",
                     "url": self.mcp_url,
                     "headers": [{"name": "Authorization", "value": f"Bearer {token}"}],
-                }
+                },
+                {
+                    "type": "http",
+                    "name": FOOD_MCP_NAME,
+                    "url": self.mcp_url.removesuffix("/mcp") + FOOD_MCP_PATH,
+                    "headers": [{"name": "Authorization", "value": f"Bearer {token}"}],
+                },
             ],
         }
         if provider == AskAiProvider.claude:

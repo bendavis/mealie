@@ -11,6 +11,7 @@ from . import (
     admin_management_groups,
     admin_management_households,
     admin_management_users,
+    admin_open_food_facts,
 )
 
 router = AdminAPIRouter(prefix="/admin")
@@ -25,3 +26,4 @@ router.include_router(admin_backups.router, tags=["Admin: Backups"])
 router.include_router(admin_maintenance.router, tags=["Admin: Maintenance"])
 router.include_router(admin_debug.router, tags=["Admin: Debug"])
 router.include_router(admin_acp_login.router, tags=["Admin: ACP Login"])
+router.include_router(admin_open_food_facts.router)

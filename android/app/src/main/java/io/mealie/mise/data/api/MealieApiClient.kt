@@ -206,6 +206,17 @@ data class PantryStatusUpdateDto(val status: String)
 data class PantryStatusesDto(val statuses: Map<String, String> = emptyMap())
 
 @Serializable
+data class PantryProductDto(
+    val barcode: String,
+    val name: String,
+    val brands: String? = null,
+    val quantity: String? = null,
+)
+
+@Serializable
+data class PantryFoodCreateDto(val name: String)
+
+@Serializable
 data class MarkCookedDto(
     val cooked: Boolean = true,
     val createTimelineEvent: Boolean = true,
@@ -356,6 +367,12 @@ interface MealieApiService {
     @GET("/api/households/pantry/statuses")
     suspend fun getPantryStatuses(): PantryStatusesDto
 
+    @GET("/api/households/pantry/barcodes/{barcode}")
+    suspend fun lookupPantryBarcode(@Path("barcode") barcode: String): PantryProductDto
+
+    @POST("/api/households/pantry/foods")
+    suspend fun addPantryFood(@Body food: PantryFoodCreateDto): FoodItemDto
+
     @PUT("/api/households/pantry/{foodId}/status")
     suspend fun setPantryStatus(
         @Path("foodId") foodId: String,
@@ -364,6 +381,9 @@ interface MealieApiService {
 
     @GET("/api/foods")
     suspend fun getFoods(@Query("perPage") perPage: Int = 500): FoodPageDto
+
+    @GET("/api/foods/{id}")
+    suspend fun getFood(@Path("id") id: String): FoodItemDto
 
     @GET("/api/households/shopping/lists")
     suspend fun getShoppingLists(@Query("perPage") perPage: Int = 50): ShoppingListPageDto

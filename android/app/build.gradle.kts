@@ -65,6 +65,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.8.4")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     // Networking & Serialization
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
