@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from datetime import date as Date
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -20,6 +20,12 @@ from mealie.mcp.server import mcp
 from mealie.repos.all_repositories import get_repositories
 from mealie.repos.repository_factory import AllRepositories
 from mealie.schema.ai.mise_ai import AskAiProvider
+from mealie.schema.household.freezer import (
+    FreezerItemCreate,
+    FreezerItemOut,
+    FreezerMealIngredientOut,
+    FreezerScheduleUpdate,
+)
 from mealie.schema.household.group_shopping_list import (
     ShoppingListCreate,
     ShoppingListItemCreate,
@@ -35,6 +41,8 @@ from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, Ingredient
 from mealie.schema.recipe.recipe_nutrition import Nutrition
 from mealie.schema.response.pagination import PaginationQuery
 from mealie.schema.user import PrivateUser
+from mealie.services.household_services.freezer import FreezerService
+from mealie.services.household_services.household_service import HouseholdService
 from mealie.services.household_services.shopping_lists import ShoppingListService
 from mealie.services.recipe.recipe_data_service import InvalidDomainError, NotAnImageError, RecipeDataService
 from mealie.services.recipe.recipe_service import RecipeService
@@ -54,6 +62,14 @@ TOOL_SCOPES = {
     "list_meal_plan": "mealplans:read",
     "add_meal_plan_entries": "mealplans:write",
     "update_meal_plan_entries": "mealplans:write",
+    "list_freezer_items": "freezer:read",
+    "get_freezer_meal_options": "freezer:read",
+    "add_freezer_item": "freezer:write",
+    "update_freezer_item": "freezer:write",
+    "schedule_freezer_item": "freezer:write",
+    "take_out_freezer_item": "freezer:write",
+    "list_pantry_items": "pantry:read",
+    "set_pantry_stock_status": "pantry:write",
     "list_shopping_lists": "shopping:read",
     "get_shopping_list": "shopping:read",
     "add_shopping_items": "shopping:write",
@@ -742,6 +758,124 @@ def update_meal_plan_entries(entries: list[MealPlanEntryChange]) -> dict:
         updated = [repos.meals.patch(entry_id, changes) for entry_id, changes in planned]
         logger.info("MCP update_meal_plan_entries by user %s (%d entries)", user.id, len(updated))
         return {"updated": [_meal_summary(item) for item in updated]}
+
+
+@mcp.tool(
+    description=(
+        "List packages and batches in the connected household's freezers, including their named locations, "
+        "amounts, and any planned cook and pull dates. Optionally filter by name or an exact location."
+    ),
+    annotations=READ,
+    meta=_tool_meta("list_freezer_items"),
+)
+def list_freezer_items(search: str = "", location: str = "") -> dict[str, list[FreezerItemOut]]:
+    with _context("freezer:read") as (user, repos, _):
+        items = FreezerService(repos, user.group_id, user.household_id).list_items()
+        return {
+            "items": [
+                item
+                for item in items
+                if search.strip().casefold() in item.name.casefold()
+                and (not location.strip() or location.strip().casefold() == item.location.casefold())
+            ]
+        }
+
+
+@mcp.tool(
+    description=(
+        "Find freezer items that match the structured ingredients of a dated meal plan entry. "
+        "Use the available packages, locations and recipe quantities to offer a choice between using the freezer "
+        "and buying fresh. Use schedule_freezer_item to plan a pull or add_shopping_items to buy fresh."
+    ),
+    annotations=READ,
+    meta=_tool_meta("get_freezer_meal_options"),
+)
+def get_freezer_meal_options(meal_plan_id: int) -> dict[str, list[FreezerMealIngredientOut]]:
+    with _context("freezer:read") as (user, repos, _):
+        return {"ingredients": FreezerService(repos, user.group_id, user.household_id).meal_options(meal_plan_id)}
+
+
+@mcp.tool(
+    description=(
+        "Add one package or batch to a named freezer location in the connected household. "
+        "Use food_id if known to match recipe ingredients, and use amount for the package weight or size."
+    ),
+    annotations=WRITE,
+    meta=_tool_meta("add_freezer_item"),
+)
+def add_freezer_item(item: FreezerItemCreate) -> FreezerItemOut:
+    with _context("freezer:write") as (user, repos, _):
+        return FreezerService(repos, user.group_id, user.household_id).add_item(item)
+
+
+@mcp.tool(
+    description="Replace the inventory details of a freezer package, including its named location.",
+    annotations=UPDATE,
+    meta=_tool_meta("update_freezer_item"),
+)
+def update_freezer_item(item_id: UUID, item: FreezerItemCreate) -> FreezerItemOut:
+    with _context("freezer:write") as (user, repos, _):
+        return FreezerService(repos, user.group_id, user.household_id).update_item(item_id, item)
+
+
+@mcp.tool(
+    description=(
+        "Plan when to pull a freezer package. Pass either a cook date or the ID of a dated meal plan entry, "
+        "and the number of days to thaw in the refrigerator. Use a meal plan ID so the pull follows meal changes. "
+        "Allow about one day for steak, a small pack of chicken breasts or ground meat, two or more for whole "
+        "chicken or large cuts, and overnight for seafood that needs thawing. Size and fridge temperature matter. "
+        "Use zero when the package or recipe directs cooking from frozen. Pass an empty plan to clear the schedule."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("schedule_freezer_item"),
+)
+def schedule_freezer_item(item_id: UUID, plan: FreezerScheduleUpdate) -> FreezerItemOut:
+    with _context("freezer:write") as (user, repos, _):
+        return FreezerService(repos, user.group_id, user.household_id).schedule(item_id, plan)
+
+
+@mcp.tool(
+    description="Remove a package from inventory and clear its planned pull after it has physically left the freezer.",
+    annotations=UPDATE,
+    meta=_tool_meta("take_out_freezer_item"),
+)
+def take_out_freezer_item(item_id: UUID) -> FreezerItemOut:
+    with _context("freezer:write") as (user, repos, _):
+        return FreezerService(repos, user.group_id, user.household_id).take_out(item_id)
+
+
+@mcp.tool(
+    description="List pantry foods and their stock status in the connected household. Filter by name or stock status.",
+    annotations=READ,
+    meta=_tool_meta("list_pantry_items"),
+)
+def list_pantry_items(search: str = "", status: Literal["in_stock", "low"] | None = None) -> dict:
+    with _context("pantry:read") as (user, repos, _):
+        return {
+            "items": [
+                {"foodId": str(food_id), "name": name, "status": stock_status}
+                for food_id, name, stock_status in repos.ingredient_foods.list_pantry_stock(user.household_id)
+                if (status is None or status == stock_status) and search.strip().casefold() in name.casefold()
+            ]
+        }
+
+
+@mcp.tool(
+    description=(
+        "Set a food to in_stock, low, or out in the connected household's pantry. "
+        "Use list_pantry_items or list_foods to find its food ID. "
+        "Setting out removes the food from the pantry. It remains available in the recipe food catalog."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("set_pantry_stock_status"),
+)
+def set_pantry_stock_status(food_id: UUID, status: Literal["in_stock", "low", "out"]) -> dict:
+    with _context("pantry:write") as (user, repos, _):
+        service = HouseholdService(user.group_id, user.household_id, repos)
+        food = service.set_food_stock_status(food_id, status)
+        if food is None:
+            raise ValueError("Food not found in this group")
+        return {"foodId": str(food.id), "name": food.name, "status": status}
 
 
 @mcp.tool(

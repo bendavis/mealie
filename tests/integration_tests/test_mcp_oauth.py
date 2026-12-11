@@ -97,6 +97,39 @@ def _tool_result(response) -> dict:
     return json.loads(result["content"][0]["text"])
 
 
+def _assert_inventory_tools(
+    client: TestClient, limited_access: str, write_access: str, mealie_auth: dict[str, str], food_id: str
+) -> None:
+    assert _tool(client, limited_access, "list_freezer_items").status_code == 403
+    assert (
+        _tool(client, limited_access, "set_pantry_stock_status", {"food_id": food_id, "status": "low"}).status_code
+        == 403
+    )
+
+    def call(name: str, **arguments: object) -> dict:
+        return _tool_result(_tool(client, write_access, name, arguments))
+
+    for status in ("in_stock", "low", "out"):
+        assert call("set_pantry_stock_status", food_id=food_id, status=status)["status"] == status
+        statuses = client.get("/api/households/pantry/statuses", headers=mealie_auth).json()["statuses"]
+        assert statuses.get(food_id, "out") == status
+        items = call("list_pantry_items", search="MCP flour")["items"]
+        assert items == ([] if status == "out" else [{"foodId": food_id, "name": "MCP flour", "status": status}])
+
+    package = {"name": "MCP packet", "location": "Main chest", "food_id": food_id}
+    added = call("add_freezer_item", item=package)
+    item_id = added["id"]
+    assert call("list_freezer_items", location="main chest")["items"][0]["id"] == item_id
+    updated = call("update_freezer_item", item_id=item_id, item={**package, "location": "Secondary chest"})
+    assert updated["location"] == "Secondary chest"
+    planned = call("schedule_freezer_item", item_id=item_id, plan={"cook_date": "2026-12-12", "thaw_days": 2})
+    assert planned.get("pullDate", planned.get("pull_date")) == "2026-12-10"
+    cleared = call("schedule_freezer_item", item_id=item_id, plan={})
+    assert cleared.get("pullDate", cleared.get("pull_date")) is None
+    call("take_out_freezer_item", item_id=item_id)
+    assert call("list_freezer_items", search="MCP packet")["items"] == []
+
+
 def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
     with nullcontext(mcp_client) as client:
         login = client.post("/api/auth/token", data={"username": "changeme@example.com", "password": "MyPassword"})
@@ -178,8 +211,8 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         assert "registered itself and is not verified" in default_consent.text
         # Read permissions start selected. Write permissions are available for opt-in.
         default_form = _consent_form(default_consent.text)
-        default_scopes = ["recipes:read", "mealplans:read", "shopping:read"]
-        write_scopes = ["recipes:write", "mealplans:write", "shopping:write"]
+        default_scopes = ["recipes:read", "mealplans:read", "shopping:read", "freezer:read", "pantry:read"]
+        write_scopes = ["recipes:write", "mealplans:write", "shopping:write", "freezer:write", "pantry:write"]
         assert default_form["scope"] == default_scopes
         assert [
             item["value"]
@@ -362,6 +395,10 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
                         "mealplans:write",
                         "shopping:read",
                         "shopping:write",
+                        "freezer:read",
+                        "freezer:write",
+                        "pantry:read",
+                        "pantry:write",
                     ]
                 ),
             },
@@ -407,6 +444,7 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         )
         assert food.status_code == 201, food.text
         food_id = food.json()["id"]
+        _assert_inventory_tools(client, access, write_access, mealie_auth, food_id)
         unit = client.post(
             "/api/units",
             json={"name": "MCP cup", "abbreviation": "mcpc", "aliases": [{"name": "MCP cups"}]},
@@ -592,6 +630,45 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
             ).json()["result"]["isError"], bad_rows
         stored_recipe = client.get(f"/api/recipes/{parsed_slug}", headers=mealie_auth).json()
         assert stored_recipe["recipeIngredient"][1]["note"] == "to taste"
+        freezer_meal = client.post(
+            "/api/households/mealplans",
+            headers=mealie_auth,
+            json={"date": "2026-12-12", "recipeId": stored_recipe["id"], "recipeScale": 2},
+        )
+        assert freezer_meal.status_code == 201, freezer_meal.text
+        freezer_meal_id = freezer_meal.json()["id"]
+        freezer_package = _tool_result(
+            _tool(
+                client,
+                write_access,
+                "add_freezer_item",
+                {
+                    "item": {"name": "MCP frozen packet", "location": "Main chest", "food_id": food_id},
+                },
+            )
+        )
+        frozen_id = freezer_package["id"]
+        options = _tool_result(
+            _tool(client, write_access, "get_freezer_meal_options", {"meal_plan_id": freezer_meal_id})
+        )["ingredients"]
+        assert [(ingredient["name"], ingredient["quantity"]) for ingredient in options] == [("MCP flour", 4)]
+        _tool_result(
+            _tool(
+                client,
+                write_access,
+                "schedule_freezer_item",
+                {
+                    "item_id": frozen_id,
+                    "plan": {"thaw_days": 1, "meal_plan_id": freezer_meal_id},
+                },
+            )
+        )
+        shared_inventory = client.get("/api/households/freezer", headers=mealie_auth).json()
+        frozen = next(item for item in shared_inventory if item["id"] == frozen_id)
+        assert frozen["pullDate"] == "2026-12-11" and frozen["mealPlanId"] == freezer_meal_id
+        _tool_result(_tool(client, write_access, "take_out_freezer_item", {"item_id": frozen_id}))
+        assert client.delete(f"/api/households/mealplans/{freezer_meal_id}", headers=mealie_auth).status_code == 200
+
         unlinked_rows = _tool_result(
             _tool(
                 client,

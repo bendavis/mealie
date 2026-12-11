@@ -4,6 +4,7 @@ from pydantic import UUID4
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import joinedload, with_expression
 
+from mealie.db.models.household.freezer import FreezerItemModel
 from mealie.db.models.household.shopping_list import ShoppingListItem
 from mealie.db.models.recipe.ingredient import (
     IngredientFoodModel,
@@ -53,6 +54,17 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
         if self.group_id:
             stmt = stmt.where(IngredientFoodModel.group_id == self.group_id)
         return {row.food_id: row.stock_status for row in self.session.execute(stmt).all()}
+
+    def list_pantry_stock(self, household_id: UUID4) -> list[tuple[UUID4, str, str]]:
+        link = households_to_ingredient_foods.c
+        stmt = (
+            select(IngredientFoodModel.id, IngredientFoodModel.name, link.stock_status)
+            .join(households_to_ingredient_foods, IngredientFoodModel.id == link.food_id)
+            .filter_by(**self._filter_builder())
+            .where(link.household_id == household_id)
+            .order_by(IngredientFoodModel.name, IngredientFoodModel.id)
+        )
+        return [(food_id, name or "", status) for food_id, name, status in self.session.execute(stmt)]
 
     def set_stock_status(self, food_id: UUID4, household_id: UUID4, stock_status: str) -> IngredientFoodOut | None:
         """
@@ -213,6 +225,9 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
         # either violates a foreign key constraint or leaves the item pointing at a missing food.
         self.session.execute(
             update(ShoppingListItem).where(ShoppingListItem.food_id == from_food).values(food_id=to_food)
+        )
+        self.session.execute(
+            update(FreezerItemModel).where(FreezerItemModel.food_id == from_food).values(food_id=to_food)
         )
 
         try:

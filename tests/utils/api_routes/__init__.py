@@ -39,6 +39,8 @@ admin_users_unlock = "/api/admin/users/unlock"
 """`/api/admin/users/unlock`"""
 ai_chat = "/api/ai/chat"
 """`/api/ai/chat`"""
+ai_chat_images = "/api/ai/chat/images"
+"""`/api/ai/chat/images`"""
 ai_jev_pantry_plan = "/api/ai/jev/pantry-plan"
 """`/api/ai/jev/pantry-plan`"""
 ai_jev_search = "/api/ai/jev/search"
@@ -115,6 +117,8 @@ households_cookbooks = "/api/households/cookbooks"
 """`/api/households/cookbooks`"""
 households_events_notifications = "/api/households/events/notifications"
 """`/api/households/events/notifications`"""
+households_freezer = "/api/households/freezer"
+"""`/api/households/freezer`"""
 households_invitations = "/api/households/invitations"
 """`/api/households/invitations`"""
 households_invitations_email = "/api/households/invitations/email"
@@ -451,6 +455,21 @@ def households_events_notifications_item_id(item_id):
 def households_events_notifications_item_id_test(item_id):
     """`/api/households/events/notifications/{item_id}/test`"""
     return f"{prefix}/households/events/notifications/{item_id}/test"
+
+
+def households_freezer_item_id(item_id):
+    """`/api/households/freezer/{item_id}`"""
+    return f"{prefix}/households/freezer/{item_id}"
+
+
+def households_freezer_item_id_schedule(item_id):
+    """`/api/households/freezer/{item_id}/schedule`"""
+    return f"{prefix}/households/freezer/{item_id}/schedule"
+
+
+def households_freezer_meal_options_meal_plan_id(meal_plan_id):
+    """`/api/households/freezer/meal-options/{meal_plan_id}`"""
+    return f"{prefix}/households/freezer/meal-options/{meal_plan_id}"
 
 
 def households_mealplans_ical_token(token):

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..users import User
     from . import (
         CookBook,
+        FreezerItemModel,
         GroupEventNotifierModel,
         GroupInviteToken,
         GroupRecipeAction,
@@ -59,6 +60,7 @@ class Household(SqlAlchemyBase, BaseMixins):
 
     recipe_actions: Mapped[list[GroupRecipeAction]] = orm.relationship("GroupRecipeAction", **COMMON_ARGS)
     cookbooks: Mapped[list[CookBook]] = orm.relationship("CookBook", **COMMON_ARGS)
+    freezer_items: Mapped[list[FreezerItemModel]] = orm.relationship("FreezerItemModel", **COMMON_ARGS)
 
     webhooks: Mapped[list[GroupWebhooksModel]] = orm.relationship("GroupWebhooksModel", **COMMON_ARGS)
     group_event_notifiers: Mapped[list[GroupEventNotifierModel]] = orm.relationship(
@@ -83,6 +85,7 @@ class Household(SqlAlchemyBase, BaseMixins):
             "webhooks",
             "recipe_actions",
             "cookbooks",
+            "freezer_items",
             "preferences",
             "invite_tokens",
             "group_event_notifiers",

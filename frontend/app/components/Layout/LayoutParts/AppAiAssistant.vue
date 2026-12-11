@@ -66,6 +66,7 @@
               :key="prompt"
               type="button"
               class="mise-ai-starter"
+              :disabled="sending || busy || resetting || !!draftImages.length"
               @click="sendMessage(prompt)"
             >
               {{ prompt }}
@@ -74,21 +75,40 @@
         </div>
 
         <div
-          v-for="(msg, i) in messages"
-          :key="i"
+          v-for="(msg, i) in visibleMessages"
+          :key="i === messages.length ? 'active' : i"
           class="mise-ai-msg"
           :class="msg.role === 'user' ? 'mise-ai-msg--user' : 'mise-ai-msg--assistant'"
+          :aria-live="i === messages.length ? 'polite' : undefined"
         >
-          <div class="mise-ai-msg__text">
-            {{ msg.text }}
+          <ul
+            v-if="msg.toolCalls.length"
+            class="mise-ai-tools"
+            role="list"
+            :aria-label="$t('settings.ask-ai.tool-activity')"
+          >
+            <li v-for="tool in msg.toolCalls" :key="tool.id" class="mise-ai-tool">
+              <span>{{ tool.title || $t("settings.ask-ai.unnamed-tool") }}</span>
+              <span class="text-caption text-medium-emphasis">
+                {{ $t(`settings.ask-ai.tool-status.${tool.status}`) }}
+              </span>
+            </li>
+          </ul>
+          <div v-if="msg.role === 'user'">
+            <div v-if="msg.text">
+              {{ msg.text }}
+            </div>
+            <ul v-if="msg.attachments.length" class="mise-ai-attachments" role="list" :aria-label="$t('settings.ask-ai.attached-photos')">
+              <li v-for="(name, index) in msg.attachments" :key="index">
+                <v-icon :icon="mdiPaperclip" size="14" />
+                {{ name }}
+              </li>
+            </ul>
           </div>
-        </div>
-
-        <div
-          v-if="sending || busy"
-          class="mise-ai-msg mise-ai-msg--assistant"
-        >
-          <span class="text-caption text-medium-emphasis">Thinking...</span>
+          <SafeMarkdown v-else-if="msg.text" :source="msg.text" class="mise-ai-markdown" />
+          <span v-else-if="!msg.toolCalls.length" class="text-caption text-medium-emphasis">
+            {{ $t("settings.ask-ai.thinking") }}
+          </span>
         </div>
       </div>
 
@@ -109,9 +129,28 @@
       </v-alert>
 
       <!-- Composer -->
+      <ul v-if="draftImages.length" class="mise-ai-previews" role="list" :aria-label="$t('settings.ask-ai.photos-to-send')">
+        <li v-for="image in draftImages" :key="image.url" class="mise-ai-preview">
+          <img v-if="image.preview" :src="image.url" alt="" @error="image.preview = false">
+          <v-icon v-else :icon="mdiImageOutline" size="24" />
+          <span :title="image.file.name" class="text-truncate">{{ image.file.name }}</span>
+          <v-btn
+            :icon="mdiClose"
+            :aria-label="$t('settings.ask-ai.remove-photo', [image.file.name])"
+            :disabled="sending || resetting"
+            size="x-small"
+            variant="text"
+            @click="removeImage(image)"
+          />
+        </li>
+      </ul>
+      <p v-if="draftImages.length && !supportsImages" role="status" class="mx-3 mb-2 text-caption">
+        {{ $t("settings.ask-ai.photos-unavailable") }}
+      </p>
       <form
         class="mise-ai-composer"
-        @submit.prevent="sendMessage(draft)"
+        @paste="pasteImages"
+        @submit.prevent="sendMessage(draft, draftImages)"
       >
         <input
           v-model="draft"
@@ -120,6 +159,26 @@
           placeholder="Ask about recipes, pantry, or meal plan..."
           :disabled="sending || busy || resetting"
         >
+        <template v-if="supportsImages">
+          <input
+            ref="imageInput"
+            type="file"
+            :accept="imageAccept"
+            multiple
+            hidden
+            @change="pickImages"
+          >
+          <v-btn
+            :icon="mdiPaperclip"
+            size="small"
+            variant="text"
+            type="button"
+            :aria-label="$t('settings.ask-ai.attach-photos')"
+            :title="$t('settings.ask-ai.attach-photos')"
+            :disabled="sending || busy || resetting"
+            @click="imageInput?.click()"
+          />
+        </template>
         <v-btn
           v-if="speechSupported"
           icon
@@ -139,7 +198,7 @@
           color="primary"
           variant="flat"
           type="submit"
-          :disabled="!draft.trim() || sending || busy || resetting"
+          :disabled="!canSend"
           aria-label="Send message"
         >
           <v-icon size="16">
@@ -152,8 +211,10 @@
 </template>
 
 <script setup lang="ts">
+import { mdiClose, mdiImageOutline, mdiPaperclip } from "@mdi/js";
 import { useIntervalFn } from "@vueuse/core";
-import type { AiChatMessage, AiChatPermission, AskAiProvider } from "~/lib/api/types/ai";
+import SafeMarkdown from "~/components/global/SafeMarkdown.vue";
+import type { AiChatMessage, AiChatPermission, AiChatToolCall, AskAiProvider } from "~/lib/api/types/ai";
 import { useMiseAiApi } from "~/lib/api/user/mise-ai";
 
 interface Props {
@@ -170,11 +231,26 @@ const route = useRoute();
 const aiApi = useMiseAiApi();
 const i18n = useI18n();
 
+interface DraftImage {
+  file: File;
+  url: string;
+  preview: boolean;
+}
+
+const MAX_IMAGES = 3;
+const MAX_IMAGE_BYTES = 12 * 1024 ** 2;
+const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif"];
+const imageAccept = [...imageTypes, ".heic", ".heif"].join(",");
+
 const draft = ref("");
+const imageInput = ref<HTMLInputElement | null>(null);
+const draftImages = ref<DraftImage[]>([]);
+const supportsImages = ref(false);
 const sending = ref(false);
 const listening = ref(false);
 const messagesEl = ref<HTMLElement | null>(null);
 const messages = ref<AiChatMessage[]>([]);
+const activeToolCalls = ref<AiChatToolCall[]>([]);
 const provider = ref<AskAiProvider>("api");
 const permission = ref<AiChatPermission | null>(null);
 const busy = ref(false);
@@ -184,22 +260,33 @@ const chatError = ref("");
 let stateRequest = 0;
 let answeredPermission: string | undefined;
 
+const canSend = computed(() => !sending.value && !busy.value && !resetting.value
+  && (draftImages.value.length ? supportsImages.value : !!draft.value.trim()));
+
+const visibleMessages = computed<AiChatMessage[]>(() => {
+  if (!sending.value && !busy.value) return messages.value;
+  return [...messages.value, { role: "assistant", text: "", toolCalls: activeToolCalls.value, attachments: [] }];
+});
+
 async function refreshChat() {
   const request = ++stateRequest;
   try {
     const state = await aiApi.chatState();
     if (request !== stateRequest || resetting.value) return;
+    const messageCount = messages.value.length;
+    const toolCount = activeToolCalls.value.length;
     busy.value = state.busy;
+    supportsImages.value = state.supportsImages;
     permission.value = state.permission?.id === answeredPermission ? null : state.permission;
+    activeToolCalls.value = state.activeToolCalls;
     if (!sending.value && (state.provider !== "api" || provider.value !== state.provider)) {
-      const messageCount = messages.value.length;
       messages.value = state.messages;
-      if (messageCount !== state.messages.length) {
-        await nextTick();
-        scrollToBottom();
-      }
     }
     provider.value = state.provider;
+    if (messageCount !== messages.value.length || toolCount !== activeToolCalls.value.length) {
+      await nextTick();
+      scrollToBottom();
+    }
   }
   catch {
     // A later poll or chat request can recover after the connection returns.
@@ -228,7 +315,9 @@ async function resetChat() {
     ++stateRequest;
     await aiApi.resetChat();
     messages.value = [];
+    activeToolCalls.value = [];
     draft.value = "";
+    clearDraftImages();
     permission.value = null;
   }
   catch {
@@ -272,6 +361,7 @@ const screenContext = computed(() => {
   else if (route.path.includes("mealplan")) view = "mealplan";
   else if (route.path.includes("shopping")) view = "shopping";
   else if (route.path.includes("pantry")) view = "pantry";
+  else if (route.path.includes("/household/freezer")) view = "freezer";
   else if (route.path.includes("timeline")) view = "timeline";
   return {
     view,
@@ -291,32 +381,89 @@ const screenContextLabel = computed(() => {
   if (route.path.includes("mealplan")) return "Meal Planner";
   if (route.path.includes("shopping")) return "Shopping Lists";
   if (route.path.includes("pantry")) return "Pantry";
+  if (screenContext.value.view === "freezer") return i18n.t("freezer.title");
   if (route.path.includes("timeline")) return "Cooking Timeline";
   return "Recipes";
 });
 
-const starterPrompts = [
-  "What can I cook tonight with my pantry?",
-  "Smart fill my open dinners this week",
-  "Estimate grocery cost for this recipe",
-  "What ingredients am I running low on?",
-];
+const starterPrompts = computed(() => {
+  if (screenContext.value.view === "freezer") {
+    return [
+      i18n.t("settings.ask-ai.freezer-stock-prompt"),
+      i18n.t("settings.ask-ai.freezer-thaw-prompt"),
+    ];
+  }
+  return [
+    "What can I cook tonight with my pantry?",
+    "Smart fill my open dinners this week",
+    "Estimate grocery cost for this recipe",
+    "What ingredients am I running low on?",
+  ];
+});
 
-async function sendMessage(text: string) {
-  const clean = text.trim();
-  if (!clean || sending.value || busy.value || resetting.value) return;
+function pickImages(event: Event) {
+  const input = event.target as HTMLInputElement;
+  addImages(Array.from(input.files ?? []));
+  input.value = "";
+}
+
+function pasteImages(event: ClipboardEvent) {
+  if (!supportsImages.value || sending.value || busy.value || resetting.value) return;
+  const images = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith("image/"));
+  if (!images.length) return;
+  event.preventDefault();
+  addImages(images);
+}
+
+function addImages(files: File[]) {
+  if (!supportsImages.value || sending.value || busy.value || resetting.value) return;
   chatError.value = "";
-  messages.value.push({ role: "user", text: clean });
+  for (const file of files) {
+    if (draftImages.value.length === MAX_IMAGES) {
+      chatError.value = i18n.t("settings.ask-ai.photo-count", [MAX_IMAGES]);
+      break;
+    }
+    if (!imageTypes.includes(file.type) && !/\.(jpe?g|png|webp|hei[cf]|gif)$/i.test(file.name)) {
+      chatError.value = i18n.t("settings.ask-ai.photo-format");
+      continue;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      chatError.value = i18n.t("settings.ask-ai.photo-size");
+      continue;
+    }
+    draftImages.value.push({ file, url: URL.createObjectURL(file), preview: true });
+  }
+}
+
+function removeImage(image: DraftImage) {
+  URL.revokeObjectURL(image.url);
+  draftImages.value = draftImages.value.filter(candidate => candidate.url !== image.url);
+}
+
+function clearDraftImages() {
+  for (const image of draftImages.value) URL.revokeObjectURL(image.url);
+  draftImages.value = [];
+}
+
+async function sendMessage(text: string, images: DraftImage[] = []) {
+  const clean = text.trim();
+  if (sending.value || busy.value || resetting.value || (images.length ? !supportsImages.value : !clean)) return;
+  chatError.value = "";
+  messages.value.push({ role: "user", text: clean, toolCalls: [], attachments: images.map(image => image.file.name) });
   draft.value = "";
   sending.value = true;
   await nextTick();
   scrollToBottom();
 
   try {
-    const res = await aiApi.chat(clean, screenContext.value);
-    messages.value.push({ role: "assistant", text: res.reply });
+    const res = await aiApi.chat(clean, screenContext.value, images.map(image => image.file));
+    messages.value.push({ role: "assistant", text: res.reply, toolCalls: res.toolCalls, attachments: [] });
+    if (images.length) clearDraftImages();
+    busy.value = false;
+    activeToolCalls.value = [];
   }
   catch (error) {
+    messages.value.pop();
     const detail = (error as { data?: { detail?: unknown } }).data?.detail;
     chatError.value = typeof detail === "string" ? detail : i18n.t("settings.ask-ai.chat-error");
     draft.value = clean;
@@ -367,7 +514,10 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
-onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
+  clearDraftImages();
+});
 </script>
 
 <style scoped>
@@ -434,24 +584,121 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .mise-ai-msg {
-  max-width: 88%;
+  max-width: 95%;
   padding: 10px 12px;
   border-radius: 10px;
   font-size: 13.5px;
   line-height: 1.45;
-  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .mise-ai-msg--user {
   align-self: flex-end;
+  max-width: 88%;
   background: var(--mise-accent, #e85d04);
   color: #ffffff;
+  white-space: pre-wrap;
 }
 
 .mise-ai-msg--assistant {
   align-self: flex-start;
   background: var(--mise-surface-2, #f1f5f9);
   border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.08));
+}
+
+.mise-ai-attachments {
+  list-style: none;
+  padding: 0;
+}
+
+.mise-ai-attachments li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mise-ai-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0 12px 8px;
+}
+
+.mise-ai-preview {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--mise-border, rgba(15, 23, 42, 0.12));
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.mise-ai-preview img {
+  width: 38px;
+  height: 38px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.mise-ai-tools {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.mise-ai-tool {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--mise-surface, #ffffff);
+}
+
+.mise-ai-tool .text-caption {
+  flex-shrink: 0;
+}
+
+.mise-ai-markdown {
+  overflow-x: auto;
+}
+
+.mise-ai-tools + .mise-ai-markdown {
+  margin-top: 8px;
+}
+
+.mise-ai-markdown :deep(h1),
+.mise-ai-markdown :deep(h2) {
+  font-size: 1.2em;
+}
+
+.mise-ai-markdown :deep(h3),
+.mise-ai-markdown :deep(h4),
+.mise-ai-markdown :deep(h5),
+.mise-ai-markdown :deep(h6) {
+  font-size: 1.05em;
+}
+
+.mise-ai-markdown :deep(pre) {
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--mise-surface, #ffffff);
+}
+
+.mise-ai-markdown :deep(img) {
+  max-width: 100%;
+  height: auto;
+}
+
+.mise-ai-markdown :deep(a) {
+  text-decoration: underline;
 }
 
 .mise-ai-composer {

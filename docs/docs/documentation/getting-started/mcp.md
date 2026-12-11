@@ -1,7 +1,7 @@
 # MCP and OAuth
 
 Mealie includes an optional Model Context Protocol (MCP) server with OAuth authorization.
-Compatible AI clients can access recipes, meal plans, and shopping lists through your Mealie server.
+Compatible AI clients can access recipes, meal plans, shopping lists, and household inventory through Mealie.
 
 ## Why OAuth matters
 
@@ -59,6 +59,8 @@ Choose **Restart Agent** after sign-in so the agent can load the new credentials
 Ask AI connects to Mealie's private MCP listener when it creates or resumes a conversation.
 The connection uses the signed-in user's Mealie permissions and does not prompt for OAuth.
 The public MCP switch can remain off.
+Ask AI shows the status of each tool call and displays Markdown in its replies.
+When the agent supports images, attach or paste up to three photos per message.
 Ask AI presents permission requests for Mealie tools and web search.
 It rejects other ACP permission requests automatically.
 
@@ -91,7 +93,7 @@ See the [ChatGPT authentication documentation](https://developers.openai.com/plu
 
 Read permissions start selected. Write permissions require explicit consent.
 The profile permission identifies the account and remains required.
-Separate scopes control recipe, meal plan, and shopping list read and write access.
+Separate scopes control read and write access for recipes, meal plans, shopping lists, pantry, and freezer.
 
 Open **User Profile → Connected Apps** to remove permissions or revoke a connection.
 Removing permissions takes effect immediately, including for existing tokens.
@@ -113,6 +115,8 @@ An upload URL stops working when you remove the recipe write permission or disco
 - Meal plan retrieval, new entries, and entry changes.
 - Shopping list retrieval, creation, and name changes.
 - Shopping item addition, changes, deletion, and checked-state controls.
+- Pantry stock lookup and updates to In Stock, Low, or Out.
+- Freezer inventory, named locations, matched meal ingredients, and scheduled pulls.
 
 The server checks OAuth scopes and Mealie permissions before each operation.
 It does not expose every REST endpoint as an MCP tool.
