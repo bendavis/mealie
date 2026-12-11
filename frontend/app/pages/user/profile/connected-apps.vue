@@ -64,6 +64,10 @@ const SCOPES = [
   "mealplans:write",
   "shopping:read",
   "shopping:write",
+  "freezer:read",
+  "freezer:write",
+  "pantry:read",
+  "pantry:write",
 ];
 const REQUIRED_SCOPE = "profile:read";
 

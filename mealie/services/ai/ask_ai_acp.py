@@ -3,7 +3,7 @@ import contextlib
 import logging
 import secrets
 import shutil
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from mcp.server.auth.provider import AccessToken
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,17 +27,23 @@ from mealie.schema.ai.mise_ai import (
     AiChatRequest,
     AiChatResponse,
     AiChatState,
+    AiChatToolCall,
+    AiChatToolStatus,
     AskAiProvider,
 )
 from mealie.schema.user import PrivateUser
 from mealie.services.ai.acp_agent import COMMANDS, SOCKET_DIR, agent_environment
+from mealie.services.ai.acp_images import prepare_chat_images
 from mealie.services.ai.acp_process import AcpError, AcpProcess, AcpRequestError, Json
 
 logger = logging.getLogger(__name__)
 type AgentStatus = Literal["disabled", "starting", "running", "restarting", "unavailable"]
 CANCELLED: Json = {"outcome": {"outcome": "cancelled"}}
 ASSISTANT_CONTEXT = (
-    "You are Mealie's kitchen assistant. Help with recipes, cooking, meal planning, and shopping. "
+    "You are Mealie's kitchen assistant. Help with recipes, cooking, meal planning, shopping, and freezer inventory. "
+    "Use pantry tools to look up stock and to mark foods in stock, low, or out when asked. "
+    "When a planned recipe matches freezer items, offer to schedule a pull or buy fresh. "
+    "Check the named freezer location and use a dated meal plan entry when scheduling a pull. "
     "Use the Mealie MCP tools for the user's Mealie data. Use web search when needed for public information."
 )
 
@@ -68,12 +74,37 @@ class Permission:
 @dataclass
 class Turn:
     owner: ChatOwner
-    message: str
+    message: AiChatMessage
     provider: AskAiProvider
     tokens_valid_after: datetime | None
     permission: Permission | None = None
     chunks: list[str] = field(default_factory=list)
     tools: dict[str, Json] = field(default_factory=dict)
+
+    def tool_calls(self) -> list[AiChatToolCall]:
+        calls = []
+        for tool_id, tool in self.tools.items():
+            title = next(
+                (
+                    value.strip()
+                    for key in ("title", "name")
+                    if isinstance(value := tool.get(key), str) and value.strip()
+                ),
+                None,
+            )
+            status = tool.get("status")
+            calls.append(
+                AiChatToolCall(
+                    id=tool_id,
+                    title=title,
+                    status=(
+                        AiChatToolStatus(status)
+                        if isinstance(status, str) and status in AiChatToolStatus
+                        else AiChatToolStatus.pending
+                    ),
+                )
+            )
+        return calls
 
 
 @dataclass
@@ -275,6 +306,14 @@ class AskAiAcp:
         turn = self.turns.get(owner.user_id)
         return turn if turn and turn.owner == owner else None
 
+    def _supports_images(self, provider: AskAiProvider) -> bool:
+        return (
+            provider == self.provider
+            and self.process is not None
+            and self.process.running
+            and _record(self.capabilities.get("promptCapabilities")).get("image") is True
+        )
+
     def mcp_access_token(self, token: str) -> AccessToken | None:
         grant = self.mcp_tokens.get(token)
         if grant is None:
@@ -318,12 +357,14 @@ class AskAiAcp:
         if turn and turn.provider != provider:
             turn = None
         if turn:
-            messages.append(AiChatMessage(role="user", text=turn.message))
+            messages.append(turn.message)
         return AiChatState(
             provider=provider,
             messages=messages,
             busy=turn is not None,
             permission=turn.permission.view if turn and turn.permission else None,
+            active_tool_calls=turn.tool_calls() if turn else [],
+            supports_images=self._supports_images(provider),
         )
 
     async def reset(self, user: PrivateUser) -> None:
@@ -361,8 +402,10 @@ class AskAiAcp:
             if isinstance(chunk := content.get("text"), str):
                 turn.chunks.append(chunk)
         elif update.get("sessionUpdate") in ("tool_call", "tool_call_update"):
-            if isinstance(tool_id := update.get("toolCallId"), str):
-                turn.tools.setdefault(tool_id, {}).update(update)
+            if isinstance(tool_id := update.get("toolCallId"), str) and tool_id:
+                turn.tools.setdefault(tool_id, {}).update(
+                    {key: value for key, value in update.items() if value is not None}
+                )
         return None
 
     async def _permission(self, turn: Turn | None, params: Json) -> Json:
@@ -479,25 +522,38 @@ class AskAiAcp:
         self.sessions[owner] = agent_session
         return agent_session
 
-    async def chat(self, user: PrivateUser, provider: AskAiProvider, req: AiChatRequest) -> AiChatResponse:
+    async def chat(
+        self,
+        user: PrivateUser,
+        provider: AskAiProvider,
+        req: AiChatRequest,
+        uploads: Sequence[UploadFile] = (),
+    ) -> AiChatResponse:
         owner = ChatOwner.from_user(user)
         if owner.user_id in self.turns:
             raise HTTPException(409, "An Ask AI message is already running.")
-        if not req.message.strip():
+        if not req.message.strip() and not uploads:
             raise HTTPException(422, "Enter a message for Ask AI.")
-        turn = self.turns[owner.user_id] = Turn(owner, req.message, provider, user.tokens_valid_after)
+        user_message = AiChatMessage(role="user", text=req.message)
+        turn = self.turns[owner.user_id] = Turn(owner, user_message, provider, user.tokens_valid_after)
         try:
             process = await self._ensure(provider)
             if process is None or self.mcp_url is None:
                 raise AcpError("The ACP agent is not available")
+            if uploads and not self._supports_images(provider):
+                raise HTTPException(422, "This Ask AI agent does not support photo attachments.")
+            images = await prepare_chat_images(uploads)
+            user_message.attachments = [image.name for image in images]
             agent_session = await self._session(process, owner, provider)
             context = req.context.model_dump_json(exclude_defaults=True)
+            text = req.message if req.message.strip() else "Please help me with the attached photos."
             prompt = [
                 {
                     "type": "text",
-                    "text": f"{ASSISTANT_CONTEXT}\nMealie screen context: {context}\n\nUser message:\n{req.message}",
+                    "text": f"{ASSISTANT_CONTEXT}\nMealie screen context: {context}\n\nUser message:\n{text}",
                 }
             ]
+            prompt.extend({"type": "image", "mimeType": "image/jpeg", "data": image.data} for image in images)
             with self._mcp_access(agent_session.token, owner, provider):
                 try:
                     await process.request(
@@ -516,16 +572,18 @@ class AskAiAcp:
             reply = "".join(turn.chunks)
             if not reply:
                 raise AcpError("The ACP agent returned no reply")
+            tool_calls = turn.tool_calls()
+            assistant = AiChatMessage(role="assistant", text=reply, tool_calls=tool_calls)
             with session_context() as db:
                 row = owner.conversation(db)
                 if row and owner.owns(row, provider) and row.session_id == agent_session.id:
                     row.messages = [
                         *row.messages,
-                        {"role": "user", "text": req.message},
-                        {"role": "assistant", "text": reply},
+                        user_message.model_dump(mode="json", exclude_defaults=True),
+                        assistant.model_dump(mode="json", by_alias=False, exclude_defaults=True),
                     ]
                     db.commit()
-            return AiChatResponse(reply=reply)
+            return AiChatResponse(reply=reply, tool_calls=tool_calls)
         except AcpRequestError as exc:
             if exc.code == -32000:
                 raise HTTPException(503, "Ask a site administrator to sign in to the ACP agent.") from exc

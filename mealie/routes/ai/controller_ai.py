@@ -1,6 +1,8 @@
 from functools import cached_property
+from typing import Annotated
 
-from fastapi import HTTPException, Response, status
+from fastapi import File, Form, HTTPException, Response, UploadFile, status
+from pydantic import ValidationError
 
 from mealie.mcp.oauth import ask_ai_provider_for_user
 from mealie.routes._base.base_controllers import BaseUserController
@@ -43,6 +45,20 @@ class MiseAiController(BaseUserController):
             return await self.service.chat(payload)
         self.session.close()
         return await ask_ai_acp.chat(self.user, self.chat_provider, payload)
+
+    @router.post("/chat/images", response_model=AiChatResponse)
+    async def chat_with_images(
+        self, payload: Annotated[str, Form()], images: Annotated[list[UploadFile], File()]
+    ) -> AiChatResponse:
+        """Send one or more photos to an image-capable ACP agent."""
+        if self.chat_provider == AskAiProvider.api:
+            raise HTTPException(422, "Photo attachments require an image-capable ACP agent.")
+        try:
+            request = AiChatRequest.model_validate_json(payload)
+        except ValidationError as exc:
+            raise HTTPException(422, "The Ask AI message is invalid.") from exc
+        self.session.close()
+        return await ask_ai_acp.chat(self.user, self.chat_provider, request, uploads=images)
 
     @router.get("/chat", response_model=AiChatState)
     async def chat_state(self) -> AiChatState:

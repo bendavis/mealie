@@ -1,11 +1,13 @@
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from textwrap import dedent
 from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
+from PIL import Image
 from pytest import MonkeyPatch, fixture
 
 from mealie.core.config import get_app_settings
@@ -25,6 +27,7 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
         f"#!{sys.executable}\n"
         + dedent("""
         import json
+        import base64
         import os
         import sys
         import urllib.request
@@ -80,11 +83,23 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
             })
             return json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"]
 
+        def update_tool(session_id, event, tool_id, **fields):
+            send(method="session/update", params={
+                "sessionId": session_id,
+                "update": {"sessionUpdate": event, "toolCallId": tool_id, **fields},
+            })
+
         for line in sys.stdin:
             message = json.loads(line)
             method, params = message["method"], message["params"]
             if method == "initialize":
-                result = {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"resume": {}}}}
+                result = {
+                    "protocolVersion": 1,
+                    "agentCapabilities": {
+                        "sessionCapabilities": {"resume": {}},
+                        "promptCapabilities": {"image": not Path(__file__).with_name("no-images").exists()},
+                    },
+                }
             elif method in ("session/new", "session/resume"):
                 assert Path.cwd() == Path(params["cwd"])
                 server, = params["mcpServers"]
@@ -98,17 +113,34 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
                 state = Path(session_id)
                 count = int(state.read_text()) + 1 if state.exists() else 1
                 state.write_text(str(count))
+                reply = f"{sessions[session_id]} turn {count}"
                 if params["prompt"][0]["text"].endswith("Ask for permission"):
                     assert ask(session_id, {"kind": "execute", "title": "Run shell"}) == "no"
-                    assert ask(session_id, {
-                        "kind": "other",
-                        "_meta": {"claudeCode": {"toolName": "mcp__mealie__search_recipes"}},
-                    }) == "yes"
+                    update_tool(
+                        session_id, "tool_call", "search", title="Search recipes", kind="other",
+                        _meta={"claudeCode": {"toolName": "mcp__mealie__search_recipes"}},
+                    )
+                    update_tool(session_id, "tool_call", "pantry", name="get_pantry")
+                    update_tool(session_id, "tool_call_update", "pantry", status="in_progress")
+                    assert ask(session_id, {"toolCallId": "search"}) == "yes"
+                    update_tool(
+                        session_id, "tool_call_update", "search", status="completed",
+                        rawOutput={"recipe": "Tool output stays internal"},
+                    )
+                    update_tool(session_id, "tool_call_update", "pantry", status="failed", name=None)
+                if params["prompt"][0]["text"].endswith("Please help me with the attached photos."):
+                    photos = params["prompt"][1:]
+                    assert len(photos) == 2
+                    for photo in photos:
+                        assert photo["type"] == "image"
+                        assert photo["mimeType"] == "image/jpeg"
+                        assert base64.b64decode(photo["data"]).hex().startswith("ffd8ff")
+                    reply = f"Received {len(photos)} photos"
                 send(method="session/update", params={
                     "sessionId": session_id,
                     "update": {
                         "sessionUpdate": "agent_message_chunk",
-                        "content": {"type": "text", "text": f"{sessions[session_id]} turn {count}"},
+                        "content": {"type": "text", "text": reply},
                     },
                 })
                 result = {"stopReason": "end_turn"}
@@ -158,10 +190,17 @@ def test_ask_ai_acp_permission_scope_restart_and_reset(
             send = pool.submit(client.post, CHAT, headers=user_token, json={"message": "Ask for permission"})
             deadline = monotonic() + 10
             while monotonic() < deadline and not send.done():
-                permission = client.get(CHAT, headers=user_token).json()["permission"]
+                chat_state = client.get(CHAT, headers=user_token).json()
+                permission = chat_state["permission"]
                 if permission:
                     assert permission["kind"] == "mcp"
-                    assert client.get(CHAT, headers=admin_token).json()["permission"] is None
+                    assert chat_state["activeToolCalls"] == [
+                        {"id": "search", "title": "Search recipes", "status": "pending"},
+                        {"id": "pantry", "title": "get_pantry", "status": "in_progress"},
+                    ]
+                    admin_state = client.get(CHAT, headers=admin_token).json()
+                    assert admin_state["permission"] is None
+                    assert admin_state["activeToolCalls"] == []
                     url = api_routes.ai_chat_permissions_permission_id(permission["id"])
                     assert client.post(url, headers=admin_token, json={"allow": True}).status_code == 404
                     assert client.post(url, headers=user_token, json={"allow": True}).status_code == 204
@@ -174,13 +213,24 @@ def test_ask_ai_acp_permission_scope_restart_and_reset(
             response = send.result(timeout=10)
             assert response.status_code == 200, response.text
             assert response.json()["reply"] == f"{member_id} turn 1"
+            assert response.json()["toolCalls"] == [
+                {"id": "search", "title": "Search recipes", "status": "completed"},
+                {"id": "pantry", "title": "get_pantry", "status": "failed"},
+            ]
+            chat_state = client.get(CHAT, headers=user_token).json()
+            assert chat_state["activeToolCalls"] == []
+            assert chat_state["messages"][0]["toolCalls"] == []
+            assert chat_state["messages"][1]["toolCalls"] == response.json()["toolCalls"]
 
         restart = client.post(api_routes.admin_mcp_ask_ai_restart, headers=admin_token)
         assert restart.json()["acp_status"] == "running"
         followup = client.post(CHAT, headers=user_token, json={"message": "Follow up"})
         assert followup.status_code == 200, followup.text
         assert followup.json()["reply"] == f"{member_id} turn 2"
-        assert len(client.get(CHAT, headers=user_token).json()["messages"]) == 4
+        assert followup.json()["toolCalls"] == []
+        messages = client.get(CHAT, headers=user_token).json()["messages"]
+        assert len(messages) == 4
+        assert messages[1]["toolCalls"] == response.json()["toolCalls"]
         assert client.get(CHAT, headers=admin_token).json()["messages"] == []
 
         settings = client.put(SETTINGS, headers=admin_token, json={"acp_owner_only": True})
@@ -200,3 +250,61 @@ def test_ask_ai_acp_permission_scope_restart_and_reset(
         client.put(SETTINGS, headers=admin_token, json={"acp_owner_only": False})
         client.delete(CHAT, headers=user_token)
         client.put(SETTINGS, headers=admin_token, json={"ask_ai_provider": "api"})
+
+
+def test_ask_ai_photo_attachments(
+    fake_acp: None,
+    admin_token: dict[str, str],
+    user_token: dict[str, str],
+    unique_user: TestUser,
+    mcp_client: TestClient,
+    tmp_path: Path,
+) -> None:
+    def picture(fmt: str) -> bytes:
+        output = BytesIO()
+        Image.new("RGB", (16, 16), "orange").save(output, fmt)
+        return output.getvalue()
+
+    def send_photos(token: dict[str, str], files: list[tuple[str, tuple[str, bytes, str]]]):
+        return mcp_client.post(
+            api_routes.ai_chat_images, headers=token, data={"payload": '{"message":""}'}, files=files
+        )
+
+    photos = [
+        ("images", ("dinner.png", picture("PNG"), "image/png")),
+        ("images", ("dessert.jpg", picture("JPEG"), "image/jpeg")),
+    ]
+    settings = mcp_client.put(
+        SETTINGS, headers=admin_token, json={"enabled": False, "ask_ai_provider": "codex", "acp_owner_only": False}
+    )
+    assert settings.status_code == 200
+    try:
+        start = mcp_client.post(api_routes.admin_mcp_ask_ai_restart, headers=admin_token)
+        assert start.json()["acp_status"] == "running"
+        assert mcp_client.get(CHAT, headers=user_token).json()["supportsImages"]
+        assert not mcp_client.get(CHAT, headers=unique_user.token).json()["supportsImages"]
+        assert send_photos(unique_user.token, photos).status_code == 422
+        assert send_photos(user_token, photos * 2).status_code == 422
+        assert send_photos(user_token, [("images", ("invalid.png", b"<svg/>", "image/png"))]).status_code == 422
+        sent = send_photos(user_token, photos)
+        assert sent.status_code == 200, sent.text
+        assert sent.json()["reply"] == "Received 2 photos"
+        history = mcp_client.get(CHAT, headers=user_token).json()["messages"]
+        assert history[0] == {
+            "role": "user",
+            "text": "",
+            "toolCalls": [],
+            "attachments": ["dinner.png", "dessert.jpg"],
+        }
+        assert mcp_client.get(CHAT, headers=admin_token).json()["messages"] == []
+
+        (tmp_path / "no-images").touch()
+        restart = mcp_client.post(api_routes.admin_mcp_ask_ai_restart, headers=admin_token)
+        assert restart.json()["acp_status"] == "running"
+        state = mcp_client.get(CHAT, headers=user_token).json()
+        assert state["messages"] == history
+        assert not state["supportsImages"]
+        assert send_photos(user_token, photos).status_code == 422
+    finally:
+        mcp_client.delete(CHAT, headers=user_token)
+        mcp_client.put(SETTINGS, headers=admin_token, json={"ask_ai_provider": "api"})

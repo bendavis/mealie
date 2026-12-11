@@ -56,6 +56,10 @@ SCOPES = (
     "mealplans:write",
     "shopping:read",
     "shopping:write",
+    "freezer:read",
+    "freezer:write",
+    "pantry:read",
+    "pantry:write",
 )
 ACCESS_LIFETIME = timedelta(minutes=15)
 REFRESH_LIFETIME = timedelta(days=30)

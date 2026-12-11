@@ -5,11 +5,19 @@
 /* Do not modify it by hand - just update the pydantic models and then re-run the script
 */
 
+export type AiChatToolStatus = "pending" | "in_progress" | "completed" | "failed";
 export type AskAiProvider = "api" | "claude" | "codex" | "agy";
 
 export interface AiChatMessage {
   role: "user" | "assistant";
   text: string;
+  toolCalls: AiChatToolCall[];
+  attachments: string[];
+}
+export interface AiChatToolCall {
+  id: string;
+  title: string | null;
+  status: AiChatToolStatus;
 }
 export interface AiChatPermission {
   id: string;
@@ -34,6 +42,7 @@ export interface AiScreenContext {
 export interface AiChatResponse {
   reply: string;
   toolsUsed: AiToolExecution[];
+  toolCalls: AiChatToolCall[];
   mutated: boolean;
   navigateTo: string | null;
 }
@@ -46,6 +55,8 @@ export interface AiChatState {
   messages: AiChatMessage[];
   busy: boolean;
   permission: AiChatPermission | null;
+  activeToolCalls: AiChatToolCall[];
+  supportsImages: boolean;
 }
 export interface IngredientNutritionCostItem {
   ingredient: string;

@@ -90,6 +90,12 @@
           />
           <v-list-item
             v-if="isOwnGroup"
+            :prepend-icon="$globals.icons.freezer"
+            :title="$t('freezer.title')"
+            to="/household/freezer"
+          />
+          <v-list-item
+            v-if="isOwnGroup"
             :prepend-icon="$globals.icons.timelineText"
             :title="$t('recipe.timeline')"
             :to="`/g/${groupSlug}/recipes/timeline`"

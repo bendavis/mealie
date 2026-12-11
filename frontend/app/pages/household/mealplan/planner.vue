@@ -10,18 +10,18 @@
     <GroupMealPlanCalendarDialog v-model="calendarDialog" />
     <MealPlanSmartFillDialog
       v-model="smartFillDialog"
-      @added="actions.refresh()"
+      @added="actions.refreshAll()"
     />
     <MealPlanAddDialog
       v-model="addToPlanDialog"
-      :date="selection.anchor"
+      :date="selection.range.start"
       :actions="actions"
     />
 
     <MealPlanPantryDialog
       v-if="group?.aiProviderSettings?.jevConfigured"
       v-model="pantryDialog"
-      @added="actions.refresh()"
+      @added="actions.refreshAll()"
     />
 
     <div class="toolbar d-flex flex-wrap align-center ga-2 mb-3">
@@ -108,6 +108,14 @@
       <v-btn
         size="small"
         variant="outlined"
+        :prepend-icon="$globals.icons.freezer"
+        @click="freezerDialog = true"
+      >
+        {{ $t("freezer.planner-title") }}
+      </v-btn>
+      <v-btn
+        size="small"
+        variant="outlined"
         :prepend-icon="$miseIcons.graphOutline"
         to="/shopping-lists"
       >
@@ -135,6 +143,12 @@
         </v-list>
       </v-menu>
     </div>
+
+    <MealPlanFreezer
+      v-model="freezerDialog"
+      :meals="mealplans ?? []"
+      :range="selection.range"
+    />
 
     <v-expand-transition>
       <v-card v-if="!sidebar && calendarOpen" variant="flat" border class="mb-3 d-flex justify-center">
@@ -185,6 +199,7 @@ import type { PlannerSelection, PlannerView } from "~/composables/use-mealplan-r
 import { getLoadRange, isInRange, selectionFor, stepSelection, viewAt } from "~/composables/use-mealplan-range-calendar";
 import type { MealPlanCalendarView } from "~/composables/use-users/preferences";
 import MealPlanAddDialog from "~/components/Domain/Mealplan/MealPlanAddDialog.vue";
+import MealPlanFreezer from "~/components/Domain/Mealplan/MealPlanFreezer.vue";
 import MealPlanPantryDialog from "~/components/Domain/Mealplan/MealPlanPantryDialog.vue";
 import MealPlanSmartFillDialog from "~/components/Domain/Mealplan/MealPlanSmartFillDialog.vue";
 import MealPlanUnassignedQueue from "~/components/Domain/Mealplan/MealPlanUnassignedQueue.vue";
@@ -204,6 +219,7 @@ const calendarDialog = ref(false);
 const addToPlanDialog = ref(false);
 const smartFillDialog = ref(false);
 const pantryDialog = ref(false);
+const freezerDialog = ref(false);
 const { group } = useGroupSelf();
 const calendarOpen = ref(false);
 const sidebar = computed(() => display.lgAndUp.value);

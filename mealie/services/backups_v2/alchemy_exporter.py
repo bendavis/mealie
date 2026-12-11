@@ -77,13 +77,14 @@ class AlchemyExporter(BaseService):
         "revoked_at",
         "locked_at",
         "last_made",
+        "want_to_try_at",
         "completed_date",
         "tokens_valid_after",
     }
     """Column names restored back into datetimes. Anything stored as a `NaiveDateTime` and missing
     here comes back from a backup as a string; `test_every_datetime_column_survives_a_backup` guards
     against forgetting to add one."""
-    look_for_date = {"date_added", "date", "end_date"}
+    look_for_date = {"date_added", "date", "end_date", "frozen_on", "planned_date"}
     look_for_time = {"scheduled_time"}
 
     class DateTimeParser(BaseModel):

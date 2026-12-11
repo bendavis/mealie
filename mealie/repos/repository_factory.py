@@ -12,6 +12,7 @@ from mealie.db.models.group.exports import GroupDataExportsModel
 from mealie.db.models.group.preferences import GroupPreferencesModel
 from mealie.db.models.household.cookbook import CookBook
 from mealie.db.models.household.events import GroupEventNotifierModel
+from mealie.db.models.household.freezer import FreezerItemModel
 from mealie.db.models.household.household import Household
 from mealie.db.models.household.household_to_recipe import HouseholdToRecipe
 from mealie.db.models.household.invite_tokens import GroupInviteToken
@@ -52,6 +53,7 @@ from mealie.schema.cookbook.cookbook import CookBookOut
 from mealie.schema.group.ai_providers import AIPromptOverrideOut, AIProviderOut, AIProviderSettingsOut
 from mealie.schema.group.group_exports import GroupDataExport
 from mealie.schema.group.group_preferences import GroupPreferencesOut
+from mealie.schema.household.freezer import FreezerItemOut
 from mealie.schema.household.group_events import GroupEventNotifierOut
 from mealie.schema.household.group_recipe_action import GroupRecipeActionOut
 from mealie.schema.household.group_shopping_list import (
@@ -412,6 +414,17 @@ class AllRepositories:
             PK_HOUSEHOLD_ID,
             HouseholdPreferencesModel,
             HouseholdPreferencesOut,
+            group_id=self.group_id,
+            household_id=self.household_id,
+        )
+
+    @cached_property
+    def freezer_items(self) -> HouseholdRepositoryGeneric[FreezerItemOut, FreezerItemModel]:
+        return HouseholdRepositoryGeneric(
+            self.session,
+            PK_ID,
+            FreezerItemModel,
+            FreezerItemOut,
             group_id=self.group_id,
             household_id=self.household_id,
         )

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from ..group import Group
     from ..recipe import RecipeModel
     from ..users import User
+    from .freezer import FreezerItemModel
     from .household import Household
 
 plan_rules_to_households = Table(
@@ -76,6 +77,7 @@ class GroupMealPlan(SqlAlchemyBase, BaseMixins):
     timeline_event_id: Mapped[GUID | None] = mapped_column(
         GUID, ForeignKey("recipe_timeline_events.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    freezer_items: Mapped[list[FreezerItemModel]] = orm.relationship("FreezerItemModel", back_populates="meal")
 
     @auto_init()
     def __init__(self, **_) -> None:
