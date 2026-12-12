@@ -16,13 +16,14 @@ from bs4 import BeautifulSoup
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
-from pytest import mark, raises
+from pytest import MonkeyPatch, mark, raises
 from sqlalchemy import event
 from sqlalchemy.orm import ORMExecuteState
 
 from mealie.db.db_setup import session_context
 from mealie.db.models.server.mcp import McpGrant, McpToken
 from mealie.db.models.users.users import User
+from mealie.mcp import server as mcp_server
 from mealie.mcp.consent import McpConnectionUpdate, update_mcp_connection
 from mealie.mcp.oauth import REFRESH_REUSE_GRACE, digest, utcnow
 from mealie.mcp.tools import TOOL_SCOPES
@@ -130,7 +131,50 @@ def _assert_inventory_tools(
     assert call("list_freezer_items", search="MCP packet")["items"] == []
 
 
-def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
+def _assert_single_item_tools(
+    client: TestClient, read_access: str, write_access: str, mealie_auth: dict[str, str], list_id: str
+) -> None:
+    day = datetime.now(UTC).date()
+    meal_args = {"date": day.isoformat(), "title": "MCP single meal"}
+    shopping_args = {"list_id": list_id, "note": "MCP single item", "quantity": 2}
+
+    for tool, arguments, scope in (
+        ("add_meal_plan_entry", meal_args, "mealplans:write"),
+        ("add_shopping_item", shopping_args, "shopping:write"),
+    ):
+        denied = _tool(client, read_access, tool, arguments)
+        assert denied.status_code == 403
+        assert scope in denied.headers["www-authenticate"]
+
+    def call(tool: str, **arguments: object) -> dict:
+        return _tool_result(_tool(client, write_access, tool, arguments))
+
+    meal = call("add_meal_plan_entry", **meal_args)
+    assert meal["title"] == meal_args["title"]
+    assert meal["entryType"] == "dinner"
+    assert "householdId" in meal
+    next_day = (day + timedelta(days=1)).isoformat()
+    changed = call("update_meal_plan_entry", entry_id=meal["id"], date=next_day, entry_type="lunch")
+    assert changed["id"] == meal["id"]
+    assert changed["date"] == next_day and changed["entryType"] == "lunch"
+    assert client.delete(f"/api/households/mealplans/{meal['id']}", headers=mealie_auth).status_code == 200
+
+    added = call("add_shopping_item", **shopping_args)["createdItems"][0]
+    assert added["note"] == shopping_args["note"] and added["quantity"] == 2
+    item_id = added["id"]
+    merged = call("add_shopping_item", **shopping_args)["updatedItems"][0]
+    assert merged["id"] == item_id and merged["quantity"] == 4
+    updated = call("update_shopping_item", item_id=item_id, quantity=3)["updatedItems"][0]
+    assert updated["id"] == item_id and updated["quantity"] == 3
+    checked = call("set_shopping_item_checked", item_id=item_id, checked=True)["updatedItems"][0]
+    assert checked["id"] == item_id and checked["checked"]
+    deleted = call("delete_shopping_item", item_id=item_id)["deletedItems"]
+    assert [item["id"] for item in deleted] == [item_id]
+
+
+def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient, monkeypatch: MonkeyPatch) -> None:
+    # This test sends several OAuth flows and tool batches from one client address.
+    monkeypatch.setitem(mcp_server._rate_limits, "/mcp", (180, 60))
     with nullcontext(mcp_client) as client:
         login = client.post("/api/auth/token", data={"username": "changeme@example.com", "password": "MyPassword"})
         assert login.status_code == 200
@@ -420,6 +464,7 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient):
         )
         assert shopping_list.status_code == 201, shopping_list.text
         list_id = shopping_list.json()["id"]
+        _assert_single_item_tools(client, access, write_access, mealie_auth, list_id)
         item = _tool_result(
             _tool(client, write_access, "add_shopping_items", {"list_id": list_id, "items": [{"note": "Milk"}]})
         )

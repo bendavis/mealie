@@ -35,7 +35,7 @@ from mealie.schema.household.group_shopping_list import (
     ShoppingListOut,
 )
 from mealie.schema.household.household import HouseholdOut
-from mealie.schema.meal_plan.new_meal import PlanEntrySave, PlanEntryType
+from mealie.schema.meal_plan.new_meal import PlanEntryOut, PlanEntrySave, PlanEntryType
 from mealie.schema.recipe.recipe import RecipeCreate, RecipeDraft, RecipeSummary
 from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, IngredientUnitOut, RecipeIngredient
 from mealie.schema.recipe.recipe_nutrition import Nutrition
@@ -60,7 +60,9 @@ TOOL_SCOPES = {
     "list_units": "recipes:read",
     "update_recipe_ingredients": "recipes:write",
     "list_meal_plan": "mealplans:read",
+    "add_meal_plan_entry": "mealplans:write",
     "add_meal_plan_entries": "mealplans:write",
+    "update_meal_plan_entry": "mealplans:write",
     "update_meal_plan_entries": "mealplans:write",
     "list_freezer_items": "freezer:read",
     "get_freezer_meal_options": "freezer:read",
@@ -72,7 +74,11 @@ TOOL_SCOPES = {
     "set_pantry_stock_status": "pantry:write",
     "list_shopping_lists": "shopping:read",
     "get_shopping_list": "shopping:read",
+    "add_shopping_item": "shopping:write",
     "add_shopping_items": "shopping:write",
+    "update_shopping_item": "shopping:write",
+    "set_shopping_item_checked": "shopping:write",
+    "delete_shopping_item": "shopping:write",
     "update_shopping_items": "shopping:write",
     "delete_shopping_items": "shopping:write",
     "set_all_shopping_items_checked": "shopping:write",
@@ -705,6 +711,22 @@ def _recipe_id(repos: AllRepositories, recipe_id: str) -> UUID:
     meta=_tool_meta("add_meal_plan_entries"),
 )
 def add_meal_plan_entries(entries: list[MealPlanEntryAdd]) -> dict:
+    return {"created": [_meal_summary(item) for item in _add_meal_plan_entries(entries)]}
+
+
+@mcp.tool(
+    description="Add a meal plan entry for the connected household.",
+    annotations=WRITE,
+    meta=_tool_meta("add_meal_plan_entry"),
+)
+def add_meal_plan_entry(
+    date: Date, title: str = "", recipe_id: str | None = None, entry_type: PlanEntryType = PlanEntryType.dinner
+) -> dict:
+    entry = MealPlanEntryAdd(date=date, title=title, recipe_id=recipe_id, entry_type=entry_type)
+    return _summary(_add_meal_plan_entries([entry])[0])
+
+
+def _add_meal_plan_entries(entries: list[MealPlanEntryAdd]) -> list[PlanEntryOut]:
     _check_batch(entries, "entry")
     with _context("mealplans:write") as (user, repos, _):
         new_entries = []
@@ -723,7 +745,7 @@ def add_meal_plan_entries(entries: list[MealPlanEntryAdd]) -> dict:
             )
         created = repos.meals.create_many(new_entries)
         logger.info("MCP add_meal_plan_entries by user %s (%d entries)", user.id, len(created))
-        return {"created": [_meal_summary(item) for item in created]}
+        return created
 
 
 @mcp.tool(
@@ -735,6 +757,22 @@ def add_meal_plan_entries(entries: list[MealPlanEntryAdd]) -> dict:
     meta=_tool_meta("update_meal_plan_entries"),
 )
 def update_meal_plan_entries(entries: list[MealPlanEntryChange]) -> dict:
+    return {"updated": [_meal_summary(item) for item in _update_meal_plan_entries(entries)]}
+
+
+@mcp.tool(
+    description="Change the title, date, or meal type of a household meal plan entry.",
+    annotations=UPDATE,
+    meta=_tool_meta("update_meal_plan_entry"),
+)
+def update_meal_plan_entry(
+    entry_id: int, date: Date | None = None, title: str | None = None, entry_type: PlanEntryType | None = None
+) -> dict:
+    entry = MealPlanEntryChange(entry_id=entry_id, date=date, title=title, entry_type=entry_type)
+    return _summary(_update_meal_plan_entries([entry])[0])
+
+
+def _update_meal_plan_entries(entries: list[MealPlanEntryChange]) -> list[PlanEntryOut]:
     _check_batch(entries, "entry")
     if len({entry.entry_id for entry in entries}) != len(entries):
         raise ValueError("Each entry_id may occur only once in one call")
@@ -757,7 +795,7 @@ def update_meal_plan_entries(entries: list[MealPlanEntryChange]) -> dict:
             planned.append((entry.entry_id, changes))
         updated = [repos.meals.patch(entry_id, changes) for entry_id, changes in planned]
         logger.info("MCP update_meal_plan_entries by user %s (%d entries)", user.id, len(updated))
-        return {"updated": [_meal_summary(item) for item in updated]}
+        return updated
 
 
 @mcp.tool(
@@ -947,6 +985,19 @@ def _shopping_changes(result: ShoppingListItemsCollectionOut) -> dict:
     meta=_tool_meta("add_shopping_items"),
 )
 def add_shopping_items(list_id: str, items: list[ShoppingItemAdd]) -> dict:
+    return _shopping_changes(_add_shopping_items(list_id, items))
+
+
+@mcp.tool(
+    description="Add an item to a household shopping list.",
+    annotations=WRITE,
+    meta=_tool_meta("add_shopping_item"),
+)
+def add_shopping_item(list_id: str, note: str, quantity: float = 1) -> dict:
+    return _summary(_add_shopping_items(list_id, [ShoppingItemAdd(note=note, quantity=quantity)]))
+
+
+def _add_shopping_items(list_id: str, items: list[ShoppingItemAdd]) -> ShoppingListItemsCollectionOut:
     _check_batch(items, "item")
     with _context("shopping:write") as (user, repos, __):
         list_uuid = _shopping_list(repos, list_id).id
@@ -969,7 +1020,7 @@ def add_shopping_items(list_id: str, items: list[ShoppingItemAdd]) -> dict:
             )
         result = ShoppingListService(repos).bulk_create_items(creates)
         logger.info("MCP add_shopping_items by user %s (%d items)", user.id, len(creates))
-        return _shopping_changes(result)
+        return result
 
 
 @mcp.tool(
@@ -982,6 +1033,28 @@ def add_shopping_items(list_id: str, items: list[ShoppingItemAdd]) -> dict:
     meta=_tool_meta("update_shopping_items"),
 )
 def update_shopping_items(items: list[ShoppingItemChange]) -> dict:
+    return _shopping_changes(_update_shopping_items(items))
+
+
+@mcp.tool(
+    description="Edit an item on a household shopping list.",
+    annotations=UPDATE,
+    meta=_tool_meta("update_shopping_item"),
+)
+def update_shopping_item(item_id: str, note: str | None = None, quantity: float | None = None) -> dict:
+    return _summary(_update_shopping_items([ShoppingItemChange(item_id=item_id, note=note, quantity=quantity)]))
+
+
+@mcp.tool(
+    description="Check or uncheck an item on a household shopping list.",
+    annotations=UPDATE,
+    meta=_tool_meta("set_shopping_item_checked"),
+)
+def set_shopping_item_checked(item_id: str, checked: bool) -> dict:
+    return _summary(_update_shopping_items([ShoppingItemChange(item_id=item_id, checked=checked)]))
+
+
+def _update_shopping_items(items: list[ShoppingItemChange]) -> ShoppingListItemsCollectionOut:
     _check_batch(items, "item")
     item_ids = _unique_ids([change.item_id for change in items], "item_id")
     with _context("shopping:write") as (user, repos, __):
@@ -1013,7 +1086,7 @@ def update_shopping_items(items: list[ShoppingItemChange]) -> dict:
             updates.append(ShoppingListItemUpdateBulk.model_validate(data))
         result = ShoppingListService(repos).bulk_update_items(updates)
         logger.info("MCP update_shopping_items by user %s (%d items)", user.id, len(updates))
-        return _shopping_changes(result)
+        return result
 
 
 def _shopping_list(repos: AllRepositories, list_id: str) -> ShoppingListOut:
@@ -1038,6 +1111,19 @@ def _list_name(name: str) -> str:
     meta=_tool_meta("delete_shopping_items"),
 )
 def delete_shopping_items(item_ids: list[str]) -> dict:
+    return _shopping_changes(_delete_shopping_items(item_ids))
+
+
+@mcp.tool(
+    description="Remove an item from a household shopping list.",
+    annotations=UPDATE,
+    meta=_tool_meta("delete_shopping_item"),
+)
+def delete_shopping_item(item_id: str) -> dict:
+    return _summary(_delete_shopping_items([item_id]))
+
+
+def _delete_shopping_items(item_ids: list[str]) -> ShoppingListItemsCollectionOut:
     _check_batch(item_ids, "item")
     ids = _unique_ids(item_ids, "item_id")
     with _context("shopping:write") as (user, repos, __):
@@ -1046,7 +1132,7 @@ def delete_shopping_items(item_ids: list[str]) -> dict:
                 raise ValueError(f"Shopping item not found: {raw}")
         result = ShoppingListService(repos).bulk_delete_items(ids)
         logger.info("MCP delete_shopping_items by user %s (%d items)", user.id, len(ids))
-        return _shopping_changes(result)
+        return result
 
 
 @mcp.tool(
