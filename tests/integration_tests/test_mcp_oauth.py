@@ -134,7 +134,7 @@ def _assert_inventory_tools(
 def _assert_single_item_tools(
     client: TestClient, read_access: str, write_access: str, mealie_auth: dict[str, str], list_id: str
 ) -> None:
-    day = datetime.now(UTC).date()
+    day = datetime.now(UTC).date() + timedelta(days=45)
     meal_args = {"date": day.isoformat(), "title": "MCP single meal"}
     shopping_args = {"list_id": list_id, "note": "MCP single item", "quantity": 2}
 
@@ -149,7 +149,9 @@ def _assert_single_item_tools(
     def call(tool: str, **arguments: object) -> dict:
         return _tool_result(_tool(client, write_access, tool, arguments))
 
+    breakfast = call("add_meal_plan_entry", date=day.isoformat(), title="MCP breakfast", entry_type="breakfast")
     meal = call("add_meal_plan_entry", **meal_args)
+    assert meal["position"] == breakfast["position"] + 1
     assert meal["title"] == meal_args["title"]
     assert meal["entryType"] == "dinner"
     assert "householdId" in meal
@@ -158,6 +160,7 @@ def _assert_single_item_tools(
     assert changed["id"] == meal["id"]
     assert changed["date"] == next_day and changed["entryType"] == "lunch"
     assert client.delete(f"/api/households/mealplans/{meal['id']}", headers=mealie_auth).status_code == 200
+    assert client.delete(f"/api/households/mealplans/{breakfast['id']}", headers=mealie_auth).status_code == 200
 
     added = call("add_shopping_item", **shopping_args)["createdItems"][0]
     assert added["note"] == shopping_args["note"] and added["quantity"] == 2

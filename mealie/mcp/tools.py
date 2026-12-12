@@ -711,7 +711,11 @@ def _recipe_id(repos: AllRepositories, recipe_id: str) -> UUID:
     meta=_tool_meta("add_meal_plan_entries"),
 )
 def add_meal_plan_entries(entries: list[MealPlanEntryAdd]) -> dict:
-    return {"created": [_meal_summary(item) for item in _add_meal_plan_entries(entries)]}
+    _check_batch(entries, "entry")
+    with _context("mealplans:write") as (user, repos, _):
+        created = repos.meals.create_many([_meal_entry_save(entry, user, repos) for entry in entries])
+        logger.info("MCP add_meal_plan_entries by user %s (%d entries)", user.id, len(created))
+        return {"created": [_meal_summary(item) for item in created]}
 
 
 @mcp.tool(
@@ -723,29 +727,23 @@ def add_meal_plan_entry(
     date: Date, title: str = "", recipe_id: str | None = None, entry_type: PlanEntryType = PlanEntryType.dinner
 ) -> dict:
     entry = MealPlanEntryAdd(date=date, title=title, recipe_id=recipe_id, entry_type=entry_type)
-    return _summary(_add_meal_plan_entries([entry])[0])
-
-
-def _add_meal_plan_entries(entries: list[MealPlanEntryAdd]) -> list[PlanEntryOut]:
-    _check_batch(entries, "entry")
     with _context("mealplans:write") as (user, repos, _):
-        new_entries = []
-        for entry in entries:
-            if not entry.title.strip() and not entry.recipe_id:
-                raise ValueError("Each entry needs a title or a recipe_id")
-            new_entries.append(
-                PlanEntrySave(
-                    date=entry.date,
-                    title=entry.title.strip(),
-                    recipe_id=_recipe_id(repos, entry.recipe_id) if entry.recipe_id else None,
-                    entry_type=entry.entry_type,
-                    group_id=user.group_id,
-                    user_id=user.id,
-                )
-            )
-        created = repos.meals.create_many(new_entries)
-        logger.info("MCP add_meal_plan_entries by user %s (%d entries)", user.id, len(created))
-        return created
+        created = repos.meals.create(_meal_entry_save(entry, user, repos))
+        logger.info("MCP add_meal_plan_entry by user %s", user.id)
+        return _summary(created)
+
+
+def _meal_entry_save(entry: MealPlanEntryAdd, user: PrivateUser, repos: AllRepositories) -> PlanEntrySave:
+    if not entry.title.strip() and not entry.recipe_id:
+        raise ValueError("Each entry needs a title or a recipe_id")
+    return PlanEntrySave(
+        date=entry.date,
+        title=entry.title.strip(),
+        recipe_id=_recipe_id(repos, entry.recipe_id) if entry.recipe_id else None,
+        entry_type=entry.entry_type,
+        group_id=user.group_id,
+        user_id=user.id,
+    )
 
 
 @mcp.tool(
