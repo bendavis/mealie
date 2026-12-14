@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mealie — Concept 3: Verde (Modern Glass & Organic)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F3F7F4;
+      --bg-mesh: radial-gradient(circle at 12% 8%, rgba(82, 183, 136, 0.14), transparent 36%), radial-gradient(circle at 88% 12%, rgba(244, 162, 97, 0.13), transparent 32%);
+      --surface: #FFFFFF;
+      --glass: rgba(255, 255, 255, 0.78);
+      --glass-border: rgba(20, 36, 27, 0.08);
+      --border: rgba(20, 36, 27, 0.08);
+      --text: #132219;
+      --text-muted: #52665B;
+      --primary: #2D6A4F;
+      --primary-hover: #23543E;
+      --primary-soft: rgba(45, 106, 79, 0.12);
+      --honey: #E78A3E;
+      --shadow: 0 10px 30px rgba(19, 34, 25, 0.06);
+      --shadow-float: 0 16px 40px rgba(19, 34, 25, 0.14);
+      --display: 'Outfit', -apple-system, sans-serif;
+      --sans: 'DM Sans', -apple-system, sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0C1410;
+      --bg-mesh: radial-gradient(circle at 15% 10%, rgba(82, 183, 136, 0.16), transparent 40%), radial-gradient(circle at 88% 12%, rgba(244, 162, 97, 0.10), transparent 35%);
+      --surface: #15221C;
+      --glass: rgba(21, 34, 28, 0.76);
+      --glass-border: rgba(255, 255, 255, 0.09);
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #EDF5F0;
+      --text-muted: #8FA89B;
+      --primary: #52B788;
+      --primary-hover: #67C79A;
+      --primary-soft: rgba(82, 183, 136, 0.16);
+      --honey: #F4A261;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+      --shadow-float: 0 18px 44px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg);
+      background-image: var(--bg-mesh);
+      background-attachment: fixed;
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+
+    /* Floating Top Glass Header (No Heavy Left Sidebar!) */
+    .glass-nav-wrap {
+      position: sticky;
+      top: 14px;
+      z-index: 30;
+      padding: 0 24px;
+      margin-bottom: 24px;
+    }
+    .glass-nav {
+      max-width: 1240px;
+      margin: 0 auto;
+      background: var(--glass);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: var(--shadow);
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-left: 6px;
+    }
+    .brand-dot {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--honey));
+      color: #fff;
+      display: grid; place-items: center;
+      font-family: var(--display);
+      font-weight: 700;
+    }
+    .brand-text {
+      font-family: var(--display);
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+
+    .nav-pills {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--primary-soft);
+      padding: 4px;
+      border-radius: 999px;
+    }
+    .nav-pill {
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: all 0.18s ease;
+    }
+    .nav-pill.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+
+    .nav-right { display: flex; align-items: center; gap: 8px; }
+    .icon-circle {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: grid; place-items: center;
+      font-size: 15px;
+    }
+    .cta-pill {
+      padding: 9px 18px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .cta-pill:hover { background: var(--primary-hover); }
+
+    /* Container */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* Hero Card */
+    .hero-card {
+      position: relative;
+      border-radius: 26px;
+      overflow: hidden;
+      min-height: 310px;
+      display: flex;
+      align-items: flex-end;
+      padding: 28px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow);
+      background-size: cover;
+      background-position: center;
+      background-image: linear-gradient(180deg, rgba(12,20,16,0.08) 0%, rgba(12,20,16,0.78) 100%), url('https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=1400&q=80');
+      color: #fff;
+    }
+    .hero-glass {
+      max-width: 560px;
+      background: rgba(15, 28, 21, 0.45);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 20px;
+      padding: 22px 24px;
+    }
+    .hero-tag {
+      display: inline-block;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(82, 183, 136, 0.28);
+      border: 1px solid rgba(82, 183, 136, 0.5);
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .hero-title {
+      font-family: var(--display);
+      font-size: clamp(24px, 3vw, 34px);
+      font-weight: 700;
+      line-height: 1.15;
+      margin-bottom: 8px;
+    }
+
+    /* Search & Filter Strip */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+    .pill-scroll {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .pill-scroll::-webkit-scrollbar { display: none; }
+    .f-pill {
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
+      box-shadow: var(--shadow);
+      transition: all 0.16s ease;
+    }
+    .f-pill.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .search-pill {
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      width: 260px;
+      max-width: 100%;
+      outline: none;
+      color: var(--text);
+      box-shadow: var(--shadow);
+    }
+
+    /* Organic Rounded Cards */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+    }
+    .v-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 10px;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .v-card:hover { transform: translateY(-4px); }
+    .v-photo {
+      height: 205px;
+      border-radius: 16px;
+      background-size: cover;
+      background-position: center;
+      position: relative;
+      margin-bottom: 12px;
+    }
+    .v-glass-badge {
+      position: absolute;
+      top: 10px; right: 10px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(15, 25, 20, 0.62);
+      backdrop-filter: blur(10px);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .v-meta { padding: 4px 8px 10px; }
+    .v-title {
+      font-family: var(--display);
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .v-sub {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    /* Views */
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Meal Plan Cards */
+    .plan-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 16px;
+    }
+    .plan-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .plan-meal {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px;
+      border-radius: 14px;
+      background: var(--bg);
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    .plan-meal img { width: 46px; height: 46px; border-radius: 12px; object-fit: cover; }
+
+    /* Grocery Cards */
+    .groc-wrap { max-width: 680px; margin: 0 auto; }
+    .groc-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 10px;
+      box-shadow: var(--shadow);
+    }
+    .groc-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .groc-item:hover { background: var(--bg); }
+    .groc-item.done { opacity: 0.45; text-decoration: line-through; }
+    .groc-dot {
+      width: 24px; height: 24px;
+      border-radius: 50%;
+      border: 2px solid var(--primary);
+      display: grid; place-items: center;
+      font-size: 12px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .groc-item.done .groc-dot { background: var(--primary); }
+
+    /* Bottom Sheet / Modal */
+    .sheet-bg {
+      position: fixed; inset: 0;
+      background: rgba(10, 18, 14, 0.55);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 60;
+    }
+    .sheet-bg.open { display: flex; }
+    .sheet {
+      background: var(--surface);
+      border: 1px solid var(--glass-border);
+      border-radius: 26px;
+      max-width: 640px;
+      width: 100%;
+      max-height: 88vh;
+      overflow-y: auto;
+      padding: 22px;
+      box-shadow: var(--shadow-float);
+    }
+
+    /* Mobile Floating Glass Dock */
+    .mobile-dock {
+      display: none;
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 28px);
+      max-width: 400px;
+      background: var(--glass);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      padding: 8px 12px;
+      box-shadow: var(--shadow-float);
+      z-index: 40;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .dock-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 6px 10px;
+      border-radius: 999px;
+    }
+    .dock-btn.active { color: var(--primary); background: var(--primary-soft); }
+    .dock-plus {
+      width: 48px; height: 48px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), #3D8B68);
+      color: #fff;
+      font-size: 22px;
+      display: grid; place-items: center;
+      margin-top: -22px;
+      box-shadow: 0 8px 20px rgba(45, 106, 79, 0.42);
+    }
+
+    @media (max-width: 960px) {
+      .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .nav-pills, .cta-pill { display: none; }
+      .glass-nav-wrap { top: 10px; padding: 0 14px; margin-bottom: 16px; }
+      .container { padding: 0 14px 106px; }
+      .hero-card { min-height: 250px; padding: 16px; border-radius: 22px; }
+      .hero-glass { padding: 16px; }
+      .cards-grid { grid-template-columns: 1fr; }
+      .search-pill { width: 100%; }
+      .mobile-dock { display: flex; }
+      .sheet-bg { padding: 0; align-items: flex-end; }
+      .sheet { border-radius: 26px 26px 0 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="glass-nav-wrap">
+    <header class="glass-nav">
+      <div class="brand">
+        <div class="brand-dot">m</div>
+        <span class="brand-text">mealie</span>
+      </div>
+      <nav class="nav-pills">
+        <button class="nav-pill active" data-view="discover" onclick="switchView('discover')">Discover</button>
+        <button class="nav-pill" data-view="plan" onclick="switchView('plan')">Meal Plan</button>
+        <button class="nav-pill" data-view="groceries" onclick="switchView('groceries')">Groceries</button>
+      </nav>
+      <div class="nav-right">
+        <button class="icon-circle" onclick="toggleTheme()" title="Toggle Light/Dark">◐</button>
+        <button class="cta-pill" onclick="openAddSheet()">＋ Add Recipe</button>
+      </div>
+    </header>
+  </div>
+
+  <main class="container">
+    <!-- DISCOVER VIEW -->
+    <section id="view-discover" class="view active">
+      <div class="hero-card">
+        <div class="hero-glass">
+          <span class="hero-tag">🌿 Planned for Tonight · 30 min</span>
+          <h1 class="hero-title">Harissa Roasted Harvest Bowl</h1>
+          <p style="font-size:14px; opacity:0.9; margin-bottom:14px; line-height:1.5;">Warm farro, smoky roasted sweet potatoes, crisp chickpeas, and bright lemon-tahini drizzle.</p>
+          <button class="cta-pill" onclick="openRecipe(4)">Cook Now →</button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div class="pill-scroll">
+          <button class="f-pill active" onclick="setCat('All', this)">✨ All</button>
+          <button class="f-pill" onclick="setCat('Quick', this)">⚡ Under 30m</button>
+          <button class="f-pill" onclick="setCat('Seafood', this)">🐟 Seafood</button>
+          <button class="f-pill" onclick="setCat('Pasta', this)">🍝 Pasta</button>
+          <button class="f-pill" onclick="setCat('Healthy', this)">🥗 Bowls</button>
+          <button class="f-pill" onclick="setCat('Baking', this)">🥖 Baking</button>
+        </div>
+        <input class="search-pill" id="search" type="text" placeholder="Search recipes..." oninput="renderCards()" />
+      </div>
+
+      <div class="cards-grid" id="cardsGrid"></div>
+    </section>
+
+    <!-- MEAL PLAN VIEW -->
+    <section id="view-plan" class="view">
+      <h2 style="font-family:var(--display); font-size:28px; margin-bottom:18px;">This Week’s Table</h2>
+      <div class="plan-grid">
+        <div class="plan-card">
+          <div style="font-weight:700; color:var(--primary);">Monday · Today</div>
+          <div class="plan-meal" onclick="openRecipe(4)">
+            <img src="https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=200&q=80" alt="">
+            <div><div style="font-weight:600; font-size:14px;">Harissa Harvest Bowl</div><div style="font-size:12px; color:var(--text-muted);">Dinner · 30 min</div></div>
+          </div>
+        </div>
+        <div class="plan-card">
+          <div style="font-weight:700;">Tuesday</div>
+          <div class="plan-meal" onclick="openRecipe(0)">
+            <img src="https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=200&q=80" alt="">
+            <div><div style="font-weight:600; font-size:14px;">Miso-Butter Salmon</div><div style="font-size:12px; color:var(--text-muted);">Dinner · 25 min</div></div>
+          </div>
+        </div>
+        <div class="plan-card">
+          <div style="font-weight:700;">Wednesday</div>
+          <div class="plan-meal" onclick="openRecipe(1)">
+            <img src="https://images.unsplash.com/photo-1621996346565-e3dbc646d5a9?auto=format&fit=crop&w=200&q=80" alt="">
+            <div><div style="font-weight:600; font-size:14px;">Cacio e Pepe</div><div style="font-size:12px; color:var(--text-muted);">Dinner · 20 min</div></div>
+          </div>
+        </div>
+        <div class="plan-card">
+          <div style="font-weight:700;">Thursday</div>
+          <div class="plan-meal" onclick="openRecipe(5)">
+            <img src="https://images.unsplash.com/photo-1532550907401-a500c9a57435?auto=format&fit=crop&w=200&q=80" alt="">
+            <div><div style="font-weight:600; font-size:14px;">Herb Skillet Chicken</div><div style="font-size:12px; color:var(--text-muted);">Dinner · 35 min</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GROCERIES VIEW -->
+    <section id="view-groceries" class="view">
+      <div class="groc-wrap">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+          <h2 style="font-family:var(--display); font-size:28px;">Groceries</h2>
+          <span id="grocLeft" style="font-size:13px; font-weight:600; color:var(--primary);"></span>
+        </div>
+        <div class="groc-card" id="grocList"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Floating Glass Dock -->
+  <nav class="mobile-dock">
+    <button class="dock-btn active" data-view="discover" onclick="switchView('discover')"><span>✨</span>Discover</button>
+    <button class="dock-btn" data-view="plan" onclick="switchView('plan')"><span>📅</span>Plan</button>
+    <button class="dock-plus" onclick="openAddSheet()">＋</button>
+    <button class="dock-btn" data-view="groceries" onclick="switchView('groceries')"><span>🛒</span>Shop</button>
+    <button class="dock-btn" onclick="toggleTheme()"><span>◐</span>Theme</button>
+  </nav>
+
+  <!-- Recipe / Add Bottom Sheet -->
+  <div class="sheet-bg" id="sheetBg" onclick="if(event.target===this) closeSheet()">
+    <div class="sheet" id="sheetBody"></div>
+  </div>
+
+  <script>
+    const RECIPES = [
+      { title: "Miso-Butter Glazed Salmon", cat: "Seafood", tags: ["Seafood", "Quick"], time: "25 min", rating: "4.9", img: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80", ings: ["4 salmon fillets", "2 tbsp white miso", "2 tbsp butter", "2 bunches broccolini"], steps: ["Whisk miso, butter, mirin & ginger.", "Brush over salmon and broil 8 minutes until caramelized."] },
+      { title: "Cacio e Pepe", cat: "Pasta", tags: ["Pasta", "Quick"], time: "20 min", rating: "4.8", img: "https://images.unsplash.com/photo-1621996346565-e3dbc646d5a9?auto=format&fit=crop&w=800&q=80", ings: ["400g spaghetti", "180g Pecorino", "2 tsp cracked pepper"], steps: ["Toast pepper dry.", "Emulsify Pecorino with warm pasta water and toss."] },
+      { title: "Rosemary Sea-Salt Focaccia", cat: "Baking", tags: ["Baking"], time: "45 min", rating: "5.0", img: "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=800&q=80", ings: ["500g bread flour", "400ml water", "Olive oil & rosemary"], steps: ["Cold ferment overnight.", "Dimple deeply and bake 22 min at 430°F."] },
+      { title: "Roasted Tomato Basil Soup", cat: "Healthy", tags: ["Healthy"], time: "35 min", rating: "4.7", img: "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=800&q=80", ings: ["1.2kg Roma tomatoes", "1 bulb garlic", "Fresh basil", "Veg stock"], steps: ["Roast tomatoes & garlic 25 min.", "Blend velvety smooth with stock and basil."] },
+      { title: "Harissa Roasted Harvest Bowl", cat: "Healthy", tags: ["Healthy", "Quick"], time: "30 min", rating: "4.8", img: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80", ings: ["2 sweet potatoes", "1 can chickpeas", "2 tbsp harissa", "200g farro"], steps: ["Roast harissa veggies 22 min.", "Layer over warm farro with lemon tahini."] },
+      { title: "Crispy Herb Skillet Chicken", cat: "Quick", tags: ["Quick"], time: "35 min", rating: "4.9", img: "https://images.unsplash.com/photo-1532550907401-a500c9a57435?auto=format&fit=crop&w=800&q=80", ings: ["6 chicken thighs", "Garlic & thyme", "White wine"], steps: ["Crisp skin slowly in cast iron.", "Finish with garlic, thyme & wine in oven."] }
+    ];
+    let cat = 'All';
+    let grocs = [
+      { name: "Sweet Potatoes", qty: "2 large", done: false },
+      { name: "Organic Broccolini", qty: "2 bunches", done: false },
+      { name: "Wild Salmon Fillets", qty: "4 pcs", done: false },
+      { name: "Rose Harissa Paste", qty: "1 jar", done: false },
+      { name: "Fresh Basil", qty: "1 bunch", done: true }
+    ];
+
+    function toggleTheme() {
+      const h = document.documentElement;
+      h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark';
+    }
+    function switchView(v) {
+      document.querySelectorAll('.view').forEach(el => el.classList.remove('active'));
+      document.getElementById('view-' + v).classList.add('active');
+      document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    }
+    function setCat(c, el) {
+      cat = c;
+      document.querySelectorAll('.f-pill').forEach(p => p.classList.remove('active'));
+      el.classList.add('active');
+      renderCards();
+    }
+    function renderCards() {
+      const q = (document.getElementById('search').value || '').toLowerCase();
+      const list = RECIPES.filter(r => (cat === 'All' || r.tags.includes(cat)) && r.title.toLowerCase().includes(q));
+      document.getElementById('cardsGrid').innerHTML = list.map(r => {
+        const i = RECIPES.indexOf(r);
+        return `<article class="v-card" onclick="openRecipe(${i})">
+          <div class="v-photo" style="background-image:url('${r.img}')">
+            <span class="v-glass-badge">⏱ ${r.time}</span>
+          </div>
+          <div class="v-meta">
+            <div class="v-title">${r.title}</div>
+            <div class="v-sub"><span>${r.cat}</span><span style="color:var(--honey);font-weight:600;">★ ${r.rating}</span></div>
+          </div>
+        </article>`;
+      }).join('');
+    }
+    function renderGroc() {
+      const left = grocs.filter(g => !g.done).length;
+      document.getElementById('grocLeft').textContent = `${left} items left`;
+      document.getElementById('grocList').innerHTML = grocs.map((g, i) => `
+        <div class="groc-item ${g.done ? 'done' : ''}" onclick="grocs[${i}].done=!grocs[${i}].done;renderGroc()">
+          <div class="groc-dot">${g.done ? '✓' : ''}</div>
+          <span style="flex:1;font-weight:500;">${g.name}</span>
+          <span style="font-size:13px;color:var(--text-muted);">${g.qty}</span>
+        </div>
+      `).join('');
+    }
+    function openRecipe(i) {
+      const r = RECIPES[i];
+      document.getElementById('sheetBody').innerHTML = `
+        <img src="${r.img}" style="width:100%;height:210px;object-fit:cover;border-radius:18px;margin-bottom:16px;" />
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h2 style="font-family:var(--display);font-size:24px;">${r.title}</h2>
+          <button class="icon-circle" onclick="closeSheet()">✕</button>
+        </div>
+        <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:0.08em;color:var(--primary);margin:14px 0 8px;">Ingredients</h3>
+        ${r.ings.map(x => `<div class="groc-item" style="padding:10px;" onclick="this.classList.toggle('done')"><div class="groc-dot"></div><span>${x}</span></div>`).join('')}
+        <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:0.08em;color:var(--primary);margin:16px 0 8px;">Steps</h3>
+        ${r.steps.map((s, n) => `<div style="padding:12px 14px;border-radius:14px;background:var(--bg);margin-bottom:8px;font-size:14.5px;line-height:1.5;"><strong>${n+1}.</strong> ${s}</div>`).join('')}
+      `;
+      document.getElementById('sheetBg').classList.add('open');
+    }
+    function openAddSheet() {
+      document.getElementById('sheetBody').innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+          <h2 style="font-family:var(--display);font-size:22px;">Add to Mealie</h2>
+          <button class="icon-circle" onclick="closeSheet()">✕</button>
+        </div>
+        <div style="display:grid;gap:10px;">
+          <div class="plan-meal" onclick="closeSheet()"><div><div style="font-weight:600;">🔗 Import from URL</div><div style="font-size:12.5px;color:var(--text-muted);">Paste any recipe website link</div></div></div>
+          <div class="plan-meal" onclick="closeSheet()"><div><div style="font-weight:600;">✨ Scan Photo with AI</div><div style="font-size:12.5px;color:var(--text-muted);">Snap a cookbook page or screenshot</div></div></div>
+          <div class="plan-meal" onclick="closeSheet()"><div><div style="font-weight:600;">✍️ Write Manually</div><div style="font-size:12.5px;color:var(--text-muted);">Create a family recipe from scratch</div></div></div>
+        </div>
+      `;
+      document.getElementById('sheetBg').classList.add('open');
+    }
+    function closeSheet() { document.getElementById('sheetBg').classList.remove('open'); }
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.theme) document.documentElement.dataset.theme = e.data.theme;
+    });
+    renderCards();
+    renderGroc();
+  </script>
+</body>
+</html>

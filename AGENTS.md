@@ -105,7 +105,7 @@ mise run docker:prod                # Build and run production Docker compose
 
 1. **Always use `uv` for Python commands** (not `python` or `pip`):
    ```bash
-   uv run python mealie/app.py
+   uv run python -m mealie.app
    uv run pytest tests/
    ```
 

@@ -85,11 +85,11 @@ run = "uv run zensical serve"
 
 [tasks.py]
 description = "Run the backend server"
-run = "uv run python mealie/app.py"
+run = "uv run python -m mealie.app"
 
 [tasks."py:postgres"]
 description = "Run the backend server against the dev:services Postgres"
-run = "uv run python mealie/app.py"
+run = "uv run python -m mealie.app"
 
 [tasks."py:postgres".env]
 DB_ENGINE = "postgres"

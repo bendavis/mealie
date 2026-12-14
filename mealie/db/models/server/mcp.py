@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, false
@@ -26,7 +27,7 @@ class AskAiConversation(SqlAlchemyBase):
     group_id: Mapped[UUID] = mapped_column(GUID, ForeignKey("groups.id", ondelete="CASCADE"))
     provider: Mapped[str] = mapped_column(String(16))
     session_id: Mapped[str] = mapped_column(String(255))
-    messages: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    messages: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
 
 
 class McpClient(SqlAlchemyBase):

@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mealie — Concept 1: Atelier (Editorial Culinary)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #FAF7F2;
+      --surface: #FFFFFF;
+      --surface-subtle: #F2ECE1;
+      --surface-glass: rgba(250, 247, 242, 0.86);
+      --border: #E6DDD0;
+      --border-strong: #D5C8B6;
+      --text: #1C1917;
+      --text-muted: #6B625B;
+      --text-faint: #9B9086;
+      --primary: #C85A32;
+      --primary-hover: #B04A25;
+      --primary-soft: rgba(200, 90, 50, 0.11);
+      --secondary: #3D6B59;
+      --secondary-soft: rgba(61, 107, 89, 0.12);
+      --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.05);
+      --shadow-md: 0 10px 30px rgba(28, 25, 23, 0.07);
+      --shadow-float: 0 14px 36px rgba(28, 25, 23, 0.14);
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --serif: 'Newsreader', Georgia, serif;
+      --sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg: #141210;
+      --surface: #1E1B18;
+      --surface-subtle: #28231E;
+      --surface-glass: rgba(30, 27, 24, 0.88);
+      --border: #312B25;
+      --border-strong: #433B33;
+      --text: #F5F0E8;
+      --text-muted: #A69D93;
+      --text-faint: #776E65;
+      --primary: #E07A52;
+      --primary-hover: #EB8B65;
+      --primary-soft: rgba(224, 122, 82, 0.16);
+      --secondary: #6FA08A;
+      --secondary-soft: rgba(111, 160, 138, 0.16);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.35);
+      --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.25s ease, color 0.25s ease;
+      min-height: 100vh;
+    }
+
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+    input { font-family: inherit; color: inherit; }
+
+    /* Layout */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 236px 1fr;
+      min-height: 100vh;
+    }
+
+    /* Desktop Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      border-right: 1px solid var(--border);
+      padding: 24px 18px;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 6px 22px;
+    }
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--primary);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-family: var(--serif);
+      font-weight: 600;
+      font-size: 18px;
+      font-style: italic;
+    }
+    .brand-name {
+      font-family: var(--serif);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .import-btn {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 600;
+      font-size: 13.5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 22px;
+      transition: transform 0.15s ease, background 0.15s ease;
+      box-shadow: 0 4px 14px rgba(200, 90, 50, 0.25);
+    }
+    .import-btn:hover { background: var(--primary-hover); transform: translateY(-1px); }
+
+    .nav-group { display: flex; flex-direction: column; gap: 3px; }
+    .nav-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-faint);
+      padding: 14px 10px 6px;
+      font-weight: 600;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: background 0.15s ease, color 0.15s ease;
+      text-align: left;
+    }
+    .nav-item:hover { background: var(--surface-subtle); color: var(--text); }
+    .nav-item.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .nav-item .badge {
+      margin-left: auto;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
+    .nav-item.active .badge { background: var(--primary); color: #fff; }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .household-pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .avatar {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--secondary); color: #fff;
+      display: grid; place-items: center; font-size: 12px; font-weight: 600;
+    }
+
+    .theme-toggle {
+      width: 34px; height: 34px; border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: grid; place-items: center;
+      color: var(--text-muted);
+      transition: all 0.15s ease;
+    }
+    .theme-toggle:hover { border-color: var(--border-strong); color: var(--text); }
+
+    /* Main Content */
+    .main {
+      padding: 28px 40px 64px;
+      max-width: 1220px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* Mobile Header (hidden on desktop) */
+    .mobile-header {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--surface-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* Page Header */
+    .page-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+    .eyebrow {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--primary);
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-family: var(--serif);
+      font-size: clamp(30px, 3.6vw, 42px);
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      line-height: 1.08;
+    }
+
+    .search-wrap {
+      position: relative;
+      width: 310px;
+      max-width: 100%;
+    }
+    .search-wrap svg {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-faint);
+      pointer-events: none;
+    }
+    .search-input {
+      width: 100%;
+      padding: 11px 16px 11px 40px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .search-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-soft);
+    }
+
+    /* Filter Chips */
+    .chips {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-bottom: 26px;
+      scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .chip:hover { border-color: var(--border-strong); color: var(--text); }
+    .chip.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    /* Featured Tonight Banner */
+    .tonight-banner {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      margin-bottom: 32px;
+      box-shadow: var(--shadow-sm);
+    }
+    .tonight-photo {
+      min-height: 260px;
+      background-size: cover;
+      background-position: center;
+      position: relative;
+    }
+    .tonight-body {
+      padding: 28px 30px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .pill-sage {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: fit-content;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--secondary-soft);
+      color: var(--secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .tonight-title {
+      font-family: var(--serif);
+      font-size: 28px;
+      font-weight: 500;
+      line-height: 1.18;
+      margin-bottom: 10px;
+    }
+    .tonight-desc {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-muted);
+      margin-bottom: 18px;
+    }
+    .meta-row {
+      display: flex;
+      gap: 16px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-bottom: 20px;
+    }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn-primary {
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: background 0.15s ease;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-outline {
+      padding: 10px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .btn-outline:hover { background: var(--surface-subtle); }
+
+    /* Recipe Grid */
+    .section-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .section-title {
+      font-family: var(--serif);
+      font-size: 22px;
+      font-weight: 500;
+    }
+    .section-meta { font-size: 13px; color: var(--text-faint); }
+
+    .recipe-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+    }
+    .recipe-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    .recipe-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-md);
+      border-color: var(--border-strong);
+    }
+    .recipe-img {
+      aspect-ratio: 4 / 3;
+      background-size: cover;
+      background-position: center;
+      position: relative;
+    }
+    .img-badge {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(20, 18, 16, 0.72);
+      backdrop-filter: blur(8px);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+    .recipe-content { padding: 16px 18px 18px; flex: 1; display: flex; flex-direction: column; }
+    .recipe-cat {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--primary);
+      font-weight: 600;
+      margin-bottom: 5px;
+    }
+    .recipe-name {
+      font-family: var(--serif);
+      font-size: 19px;
+      font-weight: 500;
+      line-height: 1.25;
+      margin-bottom: 10px;
+    }
+    .recipe-foot {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .pantry-match { color: var(--secondary); font-weight: 600; }
+
+    /* Views */
+    .view { display: none; }
+    .view.active { display: block; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+    /* Meal Plan View */
+    .week-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .day-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px;
+    }
+    .day-card.today { border-color: var(--primary); }
+    .day-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .day-name { font-family: var(--serif); font-size: 20px; font-weight: 500; }
+    .day-date { font-size: 12px; color: var(--text-faint); }
+    .meal-slot {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .meal-slot:last-child { margin-bottom: 0; }
+    .slot-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); font-weight: 600; }
+    .slot-title { font-size: 14px; font-weight: 500; margin-top: 2px; }
+
+    /* Shopping List View */
+    .shop-container { max-width: 720px; }
+    .shop-add {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .shop-add input {
+      flex: 1;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 14.5px;
+      outline: none;
+    }
+    .shop-add input:focus { border-color: var(--primary); }
+    .aisle-group {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+    .aisle-head {
+      padding: 12px 18px;
+      background: var(--surface-subtle);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+    .shop-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 18px;
+      border-top: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .shop-item:hover { background: var(--surface-subtle); }
+    .check-circle {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      display: grid; place-items: center;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+    .shop-item.checked .check-circle {
+      background: var(--secondary);
+      border-color: var(--secondary);
+      color: #fff;
+    }
+    .shop-item.checked .item-name {
+      text-decoration: line-through;
+      color: var(--text-faint);
+    }
+    .item-name { font-size: 15px; font-weight: 500; flex: 1; }
+    .item-qty { font-size: 13px; color: var(--text-muted); }
+
+    /* Recipe Detail Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 13, 11, 0.58);
+      backdrop-filter: blur(6px);
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      max-width: 900px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: var(--shadow-float);
+    }
+    .modal-hero {
+      height: 240px;
+      background-size: cover;
+      background-position: center;
+      position: relative;
+    }
+    .modal-close {
+      position: absolute;
+      top: 16px; right: 16px;
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      background: rgba(20, 18, 16, 0.72);
+      color: #fff;
+      display: grid; place-items: center;
+      font-size: 18px;
+    }
+    .modal-body { padding: 28px 32px 36px; }
+    .modal-cols {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 32px;
+      margin-top: 24px;
+    }
+    .ing-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .ing-item.done { opacity: 0.45; text-decoration: line-through; }
+    .step-card {
+      padding: 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .step-card.done { opacity: 0.5; }
+    .step-num {
+      font-family: var(--serif);
+      font-size: 13px;
+      font-style: italic;
+      color: var(--primary);
+      margin-bottom: 4px;
+    }
+    .step-text { font-size: 15px; line-height: 1.6; }
+
+    /* Mobile Floating Bottom Pill */
+    .mobile-nav {
+      display: none;
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 28px);
+      max-width: 420px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 8px;
+      box-shadow: var(--shadow-float);
+      z-index: 40;
+      justify-content: space-around;
+      align-items: center;
+    }
+    .mnav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .mnav-btn.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .mnav-fab {
+      width: 42px; height: 42px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      display: grid; place-items: center;
+      box-shadow: 0 4px 12px rgba(200, 90, 50, 0.35);
+    }
+
+    @media (max-width: 960px) {
+      .recipe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tonight-banner { grid-template-columns: 1fr; }
+      .tonight-photo { min-height: 200px; }
+    }
+
+    @media (max-width: 760px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .mobile-header { display: flex; }
+      .mobile-nav { display: flex; }
+      .main { padding: 18px 16px 104px; }
+      .search-wrap { width: 100%; }
+      .recipe-grid { grid-template-columns: 1fr; gap: 16px; }
+      .modal-backdrop { padding: 0; align-items: flex-end; }
+      .modal { max-height: 92vh; border-radius: 22px 22px 0 0; }
+      .modal-body { padding: 20px 18px 32px; }
+      .modal-cols { grid-template-columns: 1fr; gap: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="mobile-header">
+    <div class="brand-left">
+      <div class="brand-mark">M</div>
+      <span class="brand-name">Mealie</span>
+    </div>
+    <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">
+      <span class="theme-icon">◐</span>
+    </button>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-left">
+          <div class="brand-mark">M</div>
+          <span class="brand-name">Mealie</span>
+        </div>
+        <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Light/Dark Mode">
+          <span class="theme-icon">◐</span>
+        </button>
+      </div>
+
+      <button class="import-btn" onclick="alert('Quick Import: Paste any recipe URL, scan a cookbook photo with AI, or draft from scratch.')">
+        <span>＋</span> Import Recipe
+      </button>
+
+      <div class="nav-group">
+        <button class="nav-item active" data-view="recipes" onclick="switchView('recipes')">
+          <span>🍽️</span> Recipes <span class="badge">6</span>
+        </button>
+        <button class="nav-item" data-view="planner" onclick="switchView('planner')">
+          <span>📅</span> Meal Plan
+        </button>
+        <button class="nav-item" data-view="shopping" onclick="switchView('shopping')">
+          <span>🧺</span> Shopping List <span class="badge" id="shopCountBadge">5</span>
+        </button>
+      </div>
+
+      <div class="nav-label">Cookbooks</div>
+      <div class="nav-group">
+        <button class="nav-item" onclick="filterByTag('Weeknight')"><span>📖</span> Weeknight Staples</button>
+        <button class="nav-item" onclick="filterByTag('Baking')"><span>🥖</span> Sourdough & Baking</button>
+        <button class="nav-item" onclick="filterByTag('Healthy')"><span>🥗</span> Seasonal Bowls</button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="household-pill">
+          <div class="avatar">BD</div>
+          <span>Davis Kitchen</span>
+        </div>
+        <span style="font-size: 11px; color: var(--text-faint);">Atelier UI</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- RECIPES VIEW -->
+      <section id="view-recipes" class="view active">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">Your Culinary Library</div>
+            <h1>What’s on the table?</h1>
+          </div>
+          <div class="search-wrap">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input class="search-input" id="searchInput" type="text" placeholder="Search recipes, ingredients..." oninput="renderRecipes()" />
+          </div>
+        </div>
+
+        <div class="chips" id="categoryChips">
+          <button class="chip active" onclick="setCategory('All', this)">All Recipes</button>
+          <button class="chip" onclick="setCategory('Weeknight', this)">Weeknight</button>
+          <button class="chip" onclick="setCategory('Seafood', this)">Seafood</button>
+          <button class="chip" onclick="setCategory('Pasta', this)">Pasta</button>
+          <button class="chip" onclick="setCategory('Baking', this)">Baking</button>
+          <button class="chip" onclick="setCategory('Healthy', this)">Healthy</button>
+        </div>
+
+        <article class="tonight-banner">
+          <div class="tonight-photo" style="background-image: linear-gradient(135deg, #b85c38, #4a2c2a), url('https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=1000&q=80'); background-blend-mode: normal;">
+            <img src="https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=1000&q=80" alt="" style="width:100%;height:100%;object-fit:cover;display:block;">
+          </div>
+          <div class="tonight-body">
+            <span class="pill-sage">● Tonight’s Dinner · 100% in Pantry</span>
+            <h2 class="tonight-title">Miso-Butter Glazed Salmon & Charred Broccolini</h2>
+            <p class="tonight-desc">Caramelized white miso, grated ginger, and a squeeze of yuzu over crispy-skinned salmon fillets. Ready in under 25 minutes.</p>
+            <div class="meta-row">
+              <span>⏱ 25 min</span>
+              <span>★ 4.9</span>
+              <span>🍽 4 servings</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn-primary" onclick="openRecipe(0)">Start Kitchen Mode</button>
+              <button class="btn-outline" onclick="switchView('planner')">View Week Plan</button>
+            </div>
+          </div>
+        </article>
+
+        <div class="section-title-row">
+          <h2 class="section-title">Recently Saved</h2>
+          <span class="section-meta" id="recipeCountLabel">6 recipes</span>
+        </div>
+
+        <div class="recipe-grid" id="recipeGrid"></div>
+      </section>
+
+      <!-- MEAL PLANNER VIEW -->
+      <section id="view-planner" class="view">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">Weekly Rhythm</div>
+            <h1>Meal Plan</h1>
+          </div>
+          <button class="btn-primary" onclick="switchView('shopping')">Send Missing to Shopping List</button>
+        </div>
+        <div class="week-grid">
+          <div class="day-card today">
+            <div class="day-head"><span class="day-name">Monday</span><span class="day-date">Today</span></div>
+            <div class="meal-slot" onclick="openRecipe(3)"><div class="slot-label">Lunch</div><div class="slot-title">Roasted Tomato & Basil Soup</div></div>
+            <div class="meal-slot" onclick="openRecipe(0)"><div class="slot-label">Dinner</div><div class="slot-title">Miso-Butter Glazed Salmon</div></div>
+          </div>
+          <div class="day-card">
+            <div class="day-head"><span class="day-name">Tuesday</span><span class="day-date">Dec 8</span></div>
+            <div class="meal-slot" onclick="openRecipe(1)"><div class="slot-label">Dinner</div><div class="slot-title">Cacio e Pepe with Toasted Peppercorns</div></div>
+          </div>
+          <div class="day-card">
+            <div class="day-head"><span class="day-name">Wednesday</span><span class="day-date">Dec 9</span></div>
+            <div class="meal-slot" onclick="openRecipe(4)"><div class="slot-label">Dinner</div><div class="slot-title">Harissa Roasted Harvest Bowl</div></div>
+          </div>
+          <div class="day-card">
+            <div class="day-head"><span class="day-name">Thursday</span><span class="day-date">Dec 10</span></div>
+            <div class="meal-slot" onclick="openRecipe(5)"><div class="slot-label">Dinner</div><div class="slot-title">Crispy Herb Skillet Chicken</div></div>
+          </div>
+          <div class="day-card">
+            <div class="day-head"><span class="day-name">Friday</span><span class="day-date">Dec 11</span></div>
+            <div class="meal-slot" onclick="openRecipe(2)"><div class="slot-label">Bake</div><div class="slot-title">Rosemary Sea-Salt Focaccia</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SHOPPING LIST VIEW -->
+      <section id="view-shopping" class="view">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">Market Run</div>
+            <h1>Shopping List</h1>
+          </div>
+        </div>
+        <div class="shop-container">
+          <form class="shop-add" onsubmit="addShopItem(event)">
+            <input id="newShopItem" type="text" placeholder="Add an ingredient (e.g. 2 bunches broccolini)..." />
+            <button type="submit" class="btn-primary">Add</button>
+          </form>
+          <div id="shopGroups"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav">
+    <button class="mnav-btn active" data-view="recipes" onclick="switchView('recipes')"><span>🍽️</span>Recipes</button>
+    <button class="mnav-btn" data-view="planner" onclick="switchView('planner')"><span>📅</span>Plan</button>
+    <button class="mnav-fab" onclick="alert('Import URL / AI Scan / New Recipe')">＋</button>
+    <button class="mnav-btn" data-view="shopping" onclick="switchView('shopping')"><span>🧺</span>Shop</button>
+    <button class="mnav-btn" onclick="toggleTheme()"><span>◐</span>Theme</button>
+  </nav>
+
+  <!-- Recipe Detail / Kitchen Mode Modal -->
+  <div class="modal-backdrop" id="recipeModal" onclick="if(event.target===this) closeRecipe()">
+    <div class="modal">
+      <div class="modal-hero" id="modalHero">
+        <button class="modal-close" onclick="closeRecipe()">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    const RECIPES = [
+      {
+        title: "Miso-Butter Glazed Salmon",
+        cat: "Seafood",
+        tags: ["Seafood", "Weeknight"],
+        time: "25 min",
+        rating: "4.9",
+        pantry: "100% in pantry",
+        img: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80",
+        ingredients: ["4 wild salmon fillets", "2 tbsp white miso paste", "2 tbsp unsalted butter, softened", "1 tbsp mirin", "1 tsp grated fresh ginger", "2 bunches broccolini"],
+        steps: ["Preheat broiler to high and line a rimmed baking sheet with foil.", "Whisk white miso, softened butter, mirin, and ginger into a glossy paste.", "Toss broccolini with olive oil and salt around the salmon fillets. Brush glaze generously over fish.", "Broil 7–9 minutes until the miso bubbles and caramelizes deeply at the edges."]
+      },
+      {
+        title: "Cacio e Pepe with Toasted Pepper",
+        cat: "Pasta",
+        tags: ["Pasta", "Weeknight"],
+        time: "20 min",
+        rating: "4.8",
+        pantry: "4/4 ingredients",
+        img: "https://images.unsplash.com/photo-1621996346565-e3dbc646d5a9?auto=format&fit=crop&w=800&q=80",
+        ingredients: ["400g tonnarelli or spaghetti", "180g Pecorino Romano, finely grated", "2 tsp whole black peppercorns, coarsely cracked", "Sea salt for pasta water"],
+        steps: ["Toast cracked black pepper in a dry skillet over medium heat until fragrant.", "Boil pasta in lightly salted water until 2 minutes shy of al dente; reserve 1.5 cups starchy water.", "Emulsify grated Pecorino with warm pasta water off the heat until silky, then toss vigorously with pasta."]
+      },
+      {
+        title: "Rosemary Sea-Salt Focaccia",
+        cat: "Baking",
+        tags: ["Baking"],
+        time: "45 min active",
+        rating: "5.0",
+        pantry: "5/5 ingredients",
+        img: "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=800&q=80",
+        ingredients: ["500g bread flour", "400ml warm water", "7g instant yeast", "4 tbsp extra-virgin olive oil", "Fresh rosemary & flaky sea salt"],
+        steps: ["Mix flour, water, yeast, and salt into a shaggy high-hydration dough; cold ferment overnight.", "Transfer to an oiled sheet pan, let proof 2 hours until bubbly, then dimple deeply with oiled fingers.", "Scatter rosemary and flaky salt; bake at 430°F (220°C) for 22 minutes until deeply golden."]
+      },
+      {
+        title: "Roasted Tomato & Basil Soup",
+        cat: "Weeknight",
+        tags: ["Weeknight", "Healthy"],
+        time: "35 min",
+        rating: "4.7",
+        pantry: "Missing 1 item",
+        img: "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=800&q=80",
+        ingredients: ["1.2kg ripe Roma tomatoes", "1 whole bulb garlic", "1 yellow onion, quartered", "Fresh basil leaves", "500ml vegetable stock"],
+        steps: ["Roast halved tomatoes, onion, and garlic with olive oil at 425°F for 25 minutes.", "Squeeze roasted garlic cloves into a pot with tomatoes, basil, and warm stock.", "Blend until velvety smooth and finish with cracked pepper and a swirl of olive oil."]
+      },
+      {
+        title: "Harissa Roasted Harvest Bowl",
+        cat: "Healthy",
+        tags: ["Healthy", "Weeknight"],
+        time: "30 min",
+        rating: "4.8",
+        pantry: "100% in pantry",
+        img: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80",
+        ingredients: ["2 sweet potatoes, cubed", "1 can chickpeas, drained", "2 tbsp rose harissa paste", "200g farro or quinoa", "Tahini lemon drizzle"],
+        steps: ["Toss sweet potatoes and chickpeas in harissa and olive oil; roast at 425°F for 22 minutes.", "Assemble over warm farro with baby greens and a generous drizzle of lemon tahini."]
+      },
+      {
+        title: "Crispy Herb Skillet Chicken",
+        cat: "Weeknight",
+        tags: ["Weeknight"],
+        time: "35 min",
+        rating: "4.9",
+        pantry: "5/6 ingredients",
+        img: "https://images.unsplash.com/photo-1532550907401-a500c9a57435?auto=format&fit=crop&w=800&q=80",
+        ingredients: ["6 bone-in skin-on chicken thighs", "4 cloves garlic, smashed", "Fresh thyme & lemon slices", "1/2 cup dry white wine"],
+        steps: ["Place seasoned chicken skin-side down in a cold cast-iron skillet; render slowly over medium heat 12 minutes.", "Flip, add garlic, thyme, lemon, and wine, and finish in a 400°F oven for 14 minutes."]
+      }
+    ];
+
+    let activeCategory = "All";
+    let shopItems = [
+      { aisle: "Produce", name: "Broccolini", qty: "2 bunches", checked: false },
+      { aisle: "Produce", name: "Fresh Rosemary & Basil", qty: "1 pack each", checked: false },
+      { aisle: "Produce", name: "Roma Tomatoes", qty: "1.2 kg", checked: true },
+      { aisle: "Seafood & Meat", name: "Wild Salmon Fillets", qty: "4 fillets", checked: false },
+      { aisle: "Dairy & Cheese", name: "Pecorino Romano", qty: "200 g", checked: false },
+      { aisle: "Pantry", name: "White Miso Paste", qty: "1 tub", checked: false },
+    ];
+
+    function toggleTheme() {
+      const html = document.documentElement;
+      html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+    }
+
+    function switchView(view) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById('view-' + view).classList.add('active');
+      document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    }
+
+    function setCategory(cat, el) {
+      activeCategory = cat;
+      document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+      if (el) el.classList.add('active');
+      renderRecipes();
+    }
+
+    function filterByTag(tag) {
+      switchView('recipes');
+      activeCategory = tag;
+      document.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.textContent === tag));
+      renderRecipes();
+    }
+
+    function renderRecipes() {
+      const q = (document.getElementById('searchInput').value || "").toLowerCase();
+      const filtered = RECIPES.filter(r => {
+        const matchCat = activeCategory === "All" || r.tags.includes(activeCategory);
+        const matchQ = r.title.toLowerCase().includes(q) || r.cat.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+      document.getElementById('recipeCountLabel').textContent = `${filtered.length} recipes`;
+      document.getElementById('recipeGrid').innerHTML = filtered.map((r) => {
+        const idx = RECIPES.indexOf(r);
+        return `
+          <article class="recipe-card" onclick="openRecipe(${idx})">
+            <div class="recipe-img" style="background-image: url('${r.img}')">
+              <span class="img-badge">⏱ ${r.time}</span>
+            </div>
+            <div class="recipe-content">
+              <div class="recipe-cat">${r.cat}</div>
+              <h3 class="recipe-name">${r.title}</h3>
+              <div class="recipe-foot">
+                <span>★ ${r.rating}</span>
+                <span class="pantry-match">${r.pantry}</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function openRecipe(idx) {
+      const r = RECIPES[idx];
+      document.getElementById('modalHero').style.backgroundImage = `url('${r.img}')`;
+      document.getElementById('modalBody').innerHTML = `
+        <div class="eyebrow">${r.cat} · ${r.time} · ★ ${r.rating}</div>
+        <h2 style="font-family:var(--serif); font-size:32px; font-weight:500;">${r.title}</h2>
+        <div class="modal-cols">
+          <div>
+            <h3 style="font-family:var(--serif); font-size:20px; margin-bottom:10px;">Ingredients</h3>
+            ${r.ingredients.map(i => `<div class="ing-item" onclick="this.classList.toggle('done')"><span>○</span><span>${i}</span></div>`).join('')}
+          </div>
+          <div>
+            <h3 style="font-family:var(--serif); font-size:20px; margin-bottom:10px;">Method <span style="font-family:var(--sans);font-size:12px;color:var(--text-faint);font-weight:400;">(tap steps as you cook)</span></h3>
+            ${r.steps.map((s, n) => `<div class="step-card" onclick="this.classList.toggle('done')"><div class="step-num">Step ${n+1}</div><div class="step-text">${s}</div></div>`).join('')}
+          </div>
+        </div>
+      `;
+      document.getElementById('recipeModal').classList.add('open');
+    }
+
+    function closeRecipe() { document.getElementById('recipeModal').classList.remove('open'); }
+
+    function renderShop() {
+      const unchecked = shopItems.filter(i => !i.checked).length;
+      document.getElementById('shopCountBadge').textContent = unchecked;
+      const groups = {};
+      shopItems.forEach((item, i) => {
+        (groups[item.aisle] ||= []).push({ ...item, idx: i });
+      });
+      document.getElementById('shopGroups').innerHTML = Object.entries(groups).map(([aisle, items]) => `
+        <div class="aisle-group">
+          <div class="aisle-head">${aisle}</div>
+          ${items.map(it => `
+            <div class="shop-item ${it.checked ? 'checked' : ''}" onclick="toggleShop(${it.idx})">
+              <div class="check-circle">${it.checked ? '✓' : ''}</div>
+              <span class="item-name">${it.name}</span>
+              <span class="item-qty">${it.qty}</span>
+            </div>
+          `).join('')}
+        </div>
+      `).join('');
+    }
+
+    function toggleShop(idx) { shopItems[idx].checked = !shopItems[idx].checked; renderShop(); }
+    function addShopItem(e) {
+      e.preventDefault();
+      const input = document.getElementById('newShopItem');
+      if (!input.value.trim()) return;
+      shopItems.unshift({ aisle: "Quick Add", name: input.value.trim(), qty: "1", checked: false });
+      input.value = "";
+      renderShop();
+    }
+
+    // Allow parent hub to sync theme
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.theme) document.documentElement.dataset.theme = e.data.theme;
+    });
+
+    renderRecipes();
+    renderShop();
+  </script>
+</body>
+</html>

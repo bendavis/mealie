@@ -1,0 +1,29 @@
+# Dependabot version updates for Mealie Mise.
+# Python, frontend (pnpm) and Docker dependencies are NOT listed here on purpose: they arrive
+# through upstream syncs (upstream's Renovate bumps them), and bumping them here too would
+# conflict with every sync. This file covers only what upstream doesn't: the Android app and
+# fork-only workflows. Dependabot security alerts and security-fix PRs stay on for everything.
+version: 2
+
+updates:
+  # Android app
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 5
+    groups:
+      gradle-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # Fork-only workflows (fork-publish.yml, android-apk.yml)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      github-actions:
+        patterns: ["*"]

@@ -8,6 +8,7 @@ from sqlalchemy.dialects.sqlite import Insert as SQLiteInsert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import joinedload, with_expression
 
+from mealie.db.models.household.freezer import FreezerItemModel
 from mealie.db.models.household.shopping_list import ShoppingListItem
 from mealie.db.models.recipe.ingredient import (
     IngredientFoodModel,
@@ -62,6 +63,17 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
             stmt = stmt.where(IngredientFoodModel.group_id == self.group_id)
         return {row.food_id: row.stock_status for row in self.session.execute(stmt).all()}
 
+    def list_pantry_stock(self, household_id: UUID4) -> list[tuple[UUID4, str, str]]:
+        link = households_to_ingredient_foods.c
+        stmt = (
+            select(IngredientFoodModel.id, IngredientFoodModel.name, link.stock_status)
+            .join(households_to_ingredient_foods, IngredientFoodModel.id == link.food_id)
+            .filter_by(**self._filter_builder())
+            .where(link.household_id == household_id)
+            .order_by(IngredientFoodModel.name, IngredientFoodModel.id)
+        )
+        return [(food_id, name or "", status) for food_id, name, status in self.session.execute(stmt)]
+
     def set_stock_status(self, food_id: UUID4, household_id: UUID4, stock_status: str) -> IngredientFoodOut | None:
         """
         Sets a 3-state pantry status ('in_stock', 'low', 'out') for one household on a food.
@@ -81,6 +93,34 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
         self.session.commit()
         self.session.expire_all()
         return self.get_one(food_id)
+
+    def set_stock_statuses(self, household_id: UUID4, statuses: dict[UUID4, str]) -> dict[UUID4, str]:
+        """
+        Sets the pantry status ('in_stock', 'low', 'out') of many foods for one household in one commit,
+        and returns {food_id: name}. If a food is not in the group, raises ValueError and changes nothing.
+        """
+        found: dict[UUID4, str] = {
+            food_id: name or ""
+            for food_id, name in self.session.execute(
+                select(IngredientFoodModel.id, IngredientFoodModel.name)
+                .filter_by(**self._filter_builder())
+                .where(IngredientFoodModel.id.in_(statuses))
+            )
+        }
+        if missing := [str(food_id) for food_id in statuses if food_id not in found]:
+            raise ValueError(f"Food not found in this group: {', '.join(missing)}")
+
+        if out := [food_id for food_id, status in statuses.items() if status == "out"]:
+            link = households_to_ingredient_foods.c
+            self.session.execute(
+                delete(households_to_ingredient_foods).where(link.household_id == household_id, link.food_id.in_(out))
+            )
+        for food_id, status in statuses.items():
+            if status != "out":
+                self._upsert_stock_status(food_id, household_id, "low" if status == "low" else "in_stock")
+        self.session.commit()
+        self.session.expire_all()
+        return found
 
     def _upsert_stock_status(self, food_id: UUID4, household_id: UUID4, stock_status: str) -> None:
         insert = self._insert(households_to_ingredient_foods)
@@ -233,6 +273,9 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
         # either violates a foreign key constraint or leaves the item pointing at a missing food.
         self.session.execute(
             update(ShoppingListItem).where(ShoppingListItem.food_id == from_food).values(food_id=to_food)
+        )
+        self.session.execute(
+            update(FreezerItemModel).where(FreezerItemModel.food_id == from_food).values(food_id=to_food)
         )
 
         try:

@@ -312,6 +312,12 @@ const topLinks = computed<SideBarLink[]>(() => [
     restricted: true,
   },
   {
+    icon: $globals.icons.freezer,
+    title: i18n.t("freezer.title"),
+    to: "/household/freezer",
+    restricted: true,
+  },
+  {
     icon: $globals.icons.organizers,
     title: i18n.t("general.organizers"),
     restricted: true,
