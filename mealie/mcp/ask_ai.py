@@ -8,19 +8,21 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
+from mealie.mcp.open_food_facts import FOOD_MCP_PATH, food_mcp
 from mealie.mcp.server import mcp
 from mealie.services.ai.ask_ai_acp import ask_ai_acp
 
 
 async def _handle_mcp(scope: Scope, receive: Receive, send: Send) -> None:
-    await mcp.session_manager.handle_request(scope, receive, send)
+    server = food_mcp if scope["path"] == FOOD_MCP_PATH else mcp
+    await server.session_manager.handle_request(scope, receive, send)
 
 
 authenticated_mcp = AuthContextMiddleware(_handle_mcp)
 
 
 async def _private_mcp(scope: Scope, receive: Receive, send: Send) -> None:
-    if scope["type"] != "http" or scope.get("path") != "/mcp":
+    if scope["type"] != "http" or scope.get("path") not in {"/mcp", FOOD_MCP_PATH}:
         await Response(status_code=404)(scope, receive, send)
         return
 

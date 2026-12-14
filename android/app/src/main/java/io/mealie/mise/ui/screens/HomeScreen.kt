@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.mealie.mise.ui.MiseViewModel
+import io.mealie.mise.ui.theme.MiseCard
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -119,76 +120,82 @@ fun HomeScreen(
 
         // Card 1: Tonight's Dinner + Card 2: Shopping Lists (2-column Bento when unfolded on Z Fold!)
         val dinnerCard: @Composable (Modifier) -> Unit = { mod ->
-            Card(modifier = mod) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "● TONIGHT'S DINNER",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    if (tonightMeal != null) {
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            val img = viewModel.imageUrl(tonightMeal.recipeId, tonightMeal.recipeImage)
-                            if (img != null) {
-                                AsyncImage(
-                                    model = img,
-                                    contentDescription = tonightMeal.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tonightMeal.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (!tonightMeal.recipeSlug.isNullOrBlank()) {
-                                        Button(onClick = { viewModel.openRecipe(tonightMeal.recipeSlug) }) {
-                                            Text("Open & Cook")
-                                        }
-                                    }
-                                    OutlinedButton(onClick = onOpenPlan) {
-                                        Text("Planner")
-                                    }
-                                }
-                            }
+            MiseCard(modifier = mod, padding = 16.dp) {
+                Text(
+                    text = "● TONIGHT'S DINNER",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (tonightMeal != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        val img = viewModel.imageUrl(tonightMeal.recipeId, tonightMeal.recipeImage)
+                        if (img != null) {
+                            AsyncImage(
+                                model = img,
+                                contentDescription = tonightMeal.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                            )
                         }
-                    } else {
                         Text(
-                            text = "Nothing planned tonight",
+                            text = tonightMeal.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Pick a dish or run Smart Fill in the planner to use up leftover ingredients.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(onClick = onOpenPlan) {
-                            Text("Plan Tonight")
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!tonightMeal.recipeSlug.isNullOrBlank()) {
+                            Button(
+                                onClick = { viewModel.openRecipe(tonightMeal.recipeSlug) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Open & Cook", maxLines = 1, softWrap = false)
+                            }
                         }
+                        OutlinedButton(
+                            onClick = onOpenPlan,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Planner", maxLines = 1, softWrap = false)
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Nothing planned tonight",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Pick a dish or run Smart Fill in the planner to use up leftover ingredients.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(onClick = onOpenPlan) {
+                        Text("Plan Tonight")
                     }
                 }
             }
         }
 
         val listsCard: @Composable (Modifier) -> Unit = { mod ->
-            Card(modifier = mod) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiseCard(modifier = mod, padding = 16.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -251,8 +258,8 @@ fun HomeScreen(
         }
 
         // Card 3: Pantry Restock Radar (1:1 with MiseHomeHero)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MiseCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

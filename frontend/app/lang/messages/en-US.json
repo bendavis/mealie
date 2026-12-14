@@ -884,7 +884,7 @@
       "new-chat": "New Chat",
       "reset-error": "Could not start a new chat.",
       "chat-error": "Could not reach the Kitchen Assistant.",
-      "permission-mcp": "Allow Ask AI to use the Mealie tool {0}?",
+      "permission-mcp": "Allow Ask AI to use {0}?",
       "permission-web-search": "Allow Ask AI to search the web?",
       "allow-once": "Allow Once",
       "deny": "Deny",
@@ -897,6 +897,20 @@
       "disable-warning": "Turning MCP off revokes every connected app. Reconnecting requires approval again.",
       "load-error": "Could not load MCP settings.",
       "save-error": "Could not change MCP access."
+    },
+    "open-food-facts": {
+      "title": "Open Food Facts",
+      "description": "Connect Open Food Facts to look up pantry barcodes and let Ask AI find product details and US price observations.",
+      "connected": "Connected",
+      "disconnected": "Disconnected",
+      "use-access-token": "Use an OAuth Access Token",
+      "password": "MCP Sign-In Password",
+      "access-token": "MCP Access Token",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "load-error": "Could not load Open Food Facts settings.",
+      "save-error": "Could not connect to Open Food Facts.",
+      "disconnect-error": "Could not disconnect Open Food Facts."
     },
     "admin-settings": "Admin Settings",
     "backup": {

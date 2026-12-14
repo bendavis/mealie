@@ -335,6 +335,8 @@
       </v-card>
     </section>
 
+    <AdminOpenFoodFacts />
+
     <!-- AI Providers (OpenAI / OpenRouter / Ollama) & Jev API Keys -->
     <section
       v-if="group?.aiProviderSettings"
@@ -538,6 +540,7 @@ import GroupAIProviderSettingsEditor from "~/components/Domain/Group/GroupAIProv
 import GroupJevSettings from "~/components/Domain/Group/GroupJevSettings.vue";
 import StatsCards from "~/components/global/StatsCards.vue";
 import type { AppStatistics, CheckAppConfig } from "~/lib/api/types/admin";
+import AdminOpenFoodFacts from "~/components/Domain/Admin/AdminOpenFoodFacts.vue";
 import AppLoader from "~/components/global/AppLoader.vue";
 
 interface SimpleCheck {

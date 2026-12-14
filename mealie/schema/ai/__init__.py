@@ -34,6 +34,7 @@ from .mise_ai import (
     SmartFillSuggestion,
     StepIngredientLinkPreview,
 )
+from .open_food_facts import OpenFoodFactsSettingsOut, OpenFoodFactsSettingsUpdate
 
 __all__ = [
     "AiChatMessage",
@@ -67,4 +68,6 @@ __all__ = [
     "JevRecipeMatch",
     "JevSearchRequest",
     "JevSettingsUpdate",
+    "OpenFoodFactsSettingsOut",
+    "OpenFoodFactsSettingsUpdate",
 ]

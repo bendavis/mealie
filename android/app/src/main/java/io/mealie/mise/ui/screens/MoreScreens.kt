@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -38,6 +39,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +100,7 @@ private fun PantrySection(viewModel: MiseViewModel) {
     var filter by remember { mutableStateOf("all") }
     var searchFood by remember { mutableStateOf("") }
     var restockedIds by remember { mutableStateOf(setOf<String>()) }
+    var showBarcodeDialog by rememberSaveable { mutableStateOf(false) }
 
     val inStockCount = remember(pantryItems) { pantryItems.count { it.status == "in_stock" } }
     val lowCount = remember(pantryItems) { pantryItems.count { it.status == "low" } }
@@ -120,6 +123,19 @@ private fun PantrySection(viewModel: MiseViewModel) {
             FilterChip(selected = filter == "all", onClick = { filter = "all" }, label = { Text("All (${pantryItems.size})") })
             FilterChip(selected = filter == "in_stock", onClick = { filter = "in_stock" }, label = { Text("In Stock ($inStockCount)") })
             FilterChip(selected = filter == "low", onClick = { filter = "low" }, label = { Text("Low ($lowCount)") })
+        }
+
+        OutlinedButton(
+            onClick = { showBarcodeDialog = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Scan Barcode")
+        }
+        if (showBarcodeDialog) {
+            PantryBarcodeDialog(viewModel, onDismiss = { showBarcodeDialog = false }) {
+                filter = "all"
+                showBarcodeDialog = false
+            }
         }
 
         OutlinedTextField(
@@ -461,6 +477,20 @@ private fun SettingsSection(viewModel: MiseViewModel) {
             Icon(Icons.Outlined.CloudDownload, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Download All Recipes for Offline")
+        }
+        Text(
+            "Normal syncs only fetch recipes changed since the last sync. Use a full refresh if recipes deleted on the server still show here.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { viewModel.fullResync() },
+            enabled = !syncing,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Outlined.Sync, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Full Library Refresh")
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
