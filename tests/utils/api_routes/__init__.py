@@ -29,6 +29,12 @@ admin_maintenance_storage = "/api/admin/maintenance/storage"
 """`/api/admin/maintenance/storage`"""
 admin_mcp = "/api/admin/mcp"
 """`/api/admin/mcp`"""
+admin_mcp_ask_ai_login = "/api/admin/mcp/ask-ai/login"
+"""`/api/admin/mcp/ask-ai/login`"""
+admin_mcp_ask_ai_login_code = "/api/admin/mcp/ask-ai/login/code"
+"""`/api/admin/mcp/ask-ai/login/code`"""
+admin_mcp_ask_ai_login_start = "/api/admin/mcp/ask-ai/login/start"
+"""`/api/admin/mcp/ask-ai/login/start`"""
 admin_mcp_ask_ai_restart = "/api/admin/mcp/ask-ai/restart"
 """`/api/admin/mcp/ask-ai/restart`"""
 admin_open_food_facts = "/api/admin/open-food-facts"
@@ -47,6 +53,8 @@ ai_jev_search = "/api/ai/jev/search"
 """`/api/ai/jev/search`"""
 ai_jev_settings = "/api/ai/jev/settings"
 """`/api/ai/jev/settings`"""
+ai_mealplan_smart_fill = "/api/ai/mealplan/smart-fill"
+"""`/api/ai/mealplan/smart-fill`"""
 app_about = "/api/app/about"
 """`/api/app/about`"""
 app_about_branding_logo = "/api/app/about/branding-logo"
@@ -147,6 +155,8 @@ households_recipe_actions = "/api/households/recipe-actions"
 """`/api/households/recipe-actions`"""
 households_self = "/api/households/self"
 """`/api/households/self`"""
+households_self_want_to_try = "/api/households/self/want-to-try"
+"""`/api/households/self/want-to-try`"""
 households_shopping_items = "/api/households/shopping/items"
 """`/api/households/shopping/items`"""
 households_shopping_items_create_bulk = "/api/households/shopping/items/create-bulk"
@@ -221,6 +231,8 @@ recipes_test_scrape_url = "/api/recipes/test-scrape-url"
 """`/api/recipes/test-scrape-url`"""
 recipes_timeline_events = "/api/recipes/timeline/events"
 """`/api/recipes/timeline/events`"""
+recipes_timeline_events_stats = "/api/recipes/timeline/events/stats"
+"""`/api/recipes/timeline/events/stats`"""
 shared_recipes = "/api/shared/recipes"
 """`/api/shared/recipes`"""
 units = "/api/units"
@@ -307,6 +319,26 @@ def ai_chat_permissions_permission_id(permission_id):
 def ai_jev_recipes_slug_organizers(slug):
     """`/api/ai/jev/recipes/{slug}/organizers`"""
     return f"{prefix}/ai/jev/recipes/{slug}/organizers"
+
+
+def ai_recipes_slug_compute_nutrition(slug):
+    """`/api/ai/recipes/{slug}/compute-nutrition`"""
+    return f"{prefix}/ai/recipes/{slug}/compute-nutrition"
+
+
+def ai_recipes_slug_generate_image(slug):
+    """`/api/ai/recipes/{slug}/generate-image`"""
+    return f"{prefix}/ai/recipes/{slug}/generate-image"
+
+
+def ai_recipes_slug_organize(slug):
+    """`/api/ai/recipes/{slug}/organize`"""
+    return f"{prefix}/ai/recipes/{slug}/organize"
+
+
+def ai_recipes_slug_twist(slug):
+    """`/api/ai/recipes/{slug}/twist`"""
+    return f"{prefix}/ai/recipes/{slug}/twist"
 
 
 def comments_item_id(item_id):
@@ -469,6 +501,11 @@ def households_mealplans_item_id(item_id):
     return f"{prefix}/households/mealplans/{item_id}"
 
 
+def households_mealplans_item_id_cooked(item_id):
+    """`/api/households/mealplans/{item_id}/cooked`"""
+    return f"{prefix}/households/mealplans/{item_id}/cooked"
+
+
 def households_mealplans_rules_item_id(item_id):
     """`/api/households/mealplans/rules/{item_id}`"""
     return f"{prefix}/households/mealplans/rules/{item_id}"
@@ -484,6 +521,11 @@ def households_pantry_food_id(food_id):
     return f"{prefix}/households/pantry/{food_id}"
 
 
+def households_pantry_food_id_status(food_id):
+    """`/api/households/pantry/{food_id}/status`"""
+    return f"{prefix}/households/pantry/{food_id}/status"
+
+
 def households_recipe_actions_item_id(item_id):
     """`/api/households/recipe-actions/{item_id}`"""
     return f"{prefix}/households/recipe-actions/{item_id}"
@@ -497,6 +539,11 @@ def households_recipe_actions_item_id_trigger_recipe_slug(item_id, recipe_slug):
 def households_self_recipes_recipe_slug(recipe_slug):
     """`/api/households/self/recipes/{recipe_slug}`"""
     return f"{prefix}/households/self/recipes/{recipe_slug}"
+
+
+def households_self_recipes_recipe_slug_want_to_try(recipe_slug):
+    """`/api/households/self/recipes/{recipe_slug}/want-to-try`"""
+    return f"{prefix}/households/self/recipes/{recipe_slug}/want-to-try"
 
 
 def households_shopping_items_item_id(item_id):
