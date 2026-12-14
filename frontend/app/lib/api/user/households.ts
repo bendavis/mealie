@@ -12,6 +12,10 @@ import type {
   InviteTokenOut,
   HouseholdSummary,
   HouseholdRecipeSummary,
+  FreezerItemCreate,
+  FreezerItemOut,
+  FreezerMealIngredientOut,
+  FreezerScheduleUpdate,
 } from "~/lib/api/types/household";
 import type { IngredientFoodOut } from "~/lib/api/types/recipe";
 
@@ -27,14 +31,16 @@ const routes = {
   statistics: `${prefix}/households/statistics`,
   invitation: `${prefix}/households/invitations`,
   pantryFood: (foodId: string) => `${prefix}/households/pantry/${foodId}`,
+  freezer: `${prefix}/households/freezer`,
+  freezerItem: (id: string) => `${prefix}/households/freezer/${id}`,
 
   householdsId: (id: string | number) => `${prefix}/groups/households/${id}`,
   householdsSelfRecipesSlug: (recipeSlug: string) => `${prefix}/households/self/recipes/${recipeSlug}`,
 };
 
 export class HouseholdAPI extends BaseCRUDAPIReadOnly<HouseholdSummary> {
-  baseRoute = routes.households;
-  itemRoute = routes.householdsId;
+  override baseRoute = routes.households;
+  override itemRoute = routes.householdsId;
   /** Returns the Household Data for the Current User
    */
   async getCurrentUserHousehold() {
@@ -69,6 +75,30 @@ export class HouseholdAPI extends BaseCRUDAPIReadOnly<HouseholdSummary> {
 
   async removeFoodFromPantry(foodId: string) {
     return await this.requests.delete<IngredientFoodOut>(routes.pantryFood(foodId));
+  }
+
+  async getFreezerItems() {
+    return await this.requests.get<FreezerItemOut[]>(routes.freezer);
+  }
+
+  async addFreezerItem(payload: FreezerItemCreate) {
+    return await this.requests.post<FreezerItemOut>(routes.freezer, payload);
+  }
+
+  async updateFreezerItem(id: string, payload: FreezerItemCreate) {
+    return await this.requests.put<FreezerItemOut, FreezerItemCreate>(routes.freezerItem(id), payload);
+  }
+
+  async takeOutFreezerItem(id: string) {
+    return await this.requests.delete<FreezerItemOut>(routes.freezerItem(id));
+  }
+
+  async scheduleFreezerItem(id: string, payload: FreezerScheduleUpdate) {
+    return await this.requests.put<FreezerItemOut, FreezerScheduleUpdate>(`${routes.freezerItem(id)}/schedule`, payload);
+  }
+
+  async getFreezerMealOptions(mealId: number) {
+    return await this.requests.get<FreezerMealIngredientOut[]>(`${routes.freezer}/meal-options/${mealId}`);
   }
 
   async statistics() {

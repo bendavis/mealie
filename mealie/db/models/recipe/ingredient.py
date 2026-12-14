@@ -16,6 +16,7 @@ from .._model_utils.guid import GUID
 if TYPE_CHECKING:
     from ..group import Group
     from ..household import Household
+    from ..household.freezer import FreezerItemModel
     from .recipe import RecipeModel
 
 households_to_ingredient_foods = sa.Table(
@@ -229,6 +230,7 @@ class IngredientFoodModel(SqlAlchemyBase, BaseMixins):
     recipe_count: Mapped[int] = query_expression(default_expr=literal(0))
 
     ingredients: Mapped[list[RecipeIngredientModel]] = orm.relationship("RecipeIngredientModel", back_populates="food")
+    freezer_items: Mapped[list[FreezerItemModel]] = orm.relationship("FreezerItemModel", back_populates="food")
     aliases: Mapped[list[IngredientFoodAliasModel]] = orm.relationship(
         "IngredientFoodAliasModel",
         back_populates="food",

@@ -16,6 +16,47 @@ export interface EmailInvitationResponse {
   success: boolean;
   error?: string | null;
 }
+export interface FreezerItemCreate {
+  name: string;
+  amount?: string;
+  location: string;
+  frozenOn?: string | null;
+  foodId?: string | null;
+}
+export interface FreezerItemOut {
+  name: string;
+  amount: string;
+  location: string;
+  frozenOn: string | null;
+  foodId: string | null;
+  id: string;
+  mealPlanId: number | null;
+  cookDate: string | null;
+  pullDate: string | null;
+  thawDays: number | null;
+}
+export interface FreezerItemSave {
+  name: string;
+  amount?: string;
+  location: string;
+  frozenOn?: string | null;
+  foodId?: string | null;
+  groupId: string;
+  householdId: string;
+}
+export interface FreezerMealIngredientOut {
+  name: string;
+  foodId: string;
+  display: string;
+  quantity: number;
+  unitId: string | null;
+  freezerItems: FreezerItemOut[];
+}
+export interface FreezerScheduleUpdate {
+  cookDate?: string | null;
+  mealPlanId?: number | null;
+  thawDays?: number | null;
+}
 export interface GroupEventNotifierCreate {
   name: string;
   appriseUrl?: string | null;

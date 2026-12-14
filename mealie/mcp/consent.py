@@ -52,6 +52,10 @@ SCOPE_LABELS = {
     "mealplans:write": "Change your household meal plan",
     "shopping:read": "Read your household shopping lists",
     "shopping:write": "Create and change your household shopping lists",
+    "freezer:read": "Read your household freezer inventory and thaw plans",
+    "freezer:write": "Change your household freezer inventory and thaw plans",
+    "pantry:read": "Read your household pantry stock",
+    "pantry:write": "Change your household pantry stock",
 }
 # Every connection can identify its account; the rest are the user's choice
 REQUIRED_SCOPE = "profile:read"

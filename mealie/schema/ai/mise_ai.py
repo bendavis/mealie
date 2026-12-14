@@ -32,9 +32,24 @@ class McpSettingResponse(BaseModel):
     acp_configuration_error: str | None
 
 
+class AiChatToolStatus(StrEnum):
+    pending = "pending"
+    in_progress = "in_progress"
+    completed = "completed"
+    failed = "failed"
+
+
+class AiChatToolCall(MealieOutModel):
+    id: str
+    title: str | None = None
+    status: AiChatToolStatus = AiChatToolStatus.pending
+
+
 class AiChatMessage(MealieOutModel):
     role: Literal["user", "assistant"]
     text: str
+    tool_calls: list[AiChatToolCall] = []
+    attachments: list[str] = []
 
 
 class AiChatPermission(MealieOutModel):
@@ -52,6 +67,8 @@ class AiChatState(MealieOutModel):
     messages: list[AiChatMessage] = []
     busy: bool = False
     permission: AiChatPermission | None = None
+    active_tool_calls: list[AiChatToolCall] = []
+    supports_images: bool = False
 
 
 class AiScreenContext(MealieModel):
@@ -76,6 +93,7 @@ class AiToolExecution(MealieOutModel):
 class AiChatResponse(MealieOutModel):
     reply: str
     tools_used: list[AiToolExecution] = []
+    tool_calls: list[AiChatToolCall] = []
     mutated: bool = False
     navigate_to: str | None = None
 

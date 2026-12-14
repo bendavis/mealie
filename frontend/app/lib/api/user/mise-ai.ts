@@ -1,15 +1,10 @@
-import type { AiChatState } from "~/lib/api/types/ai";
+import type { AiChatResponse, AiChatState } from "~/lib/api/types/ai";
 
 export interface AiScreenContext {
   view?: string;
   routeName?: string;
   recipeSlug?: string;
   shoppingListId?: string;
-}
-
-export interface AiChatResponse {
-  reply: string;
-  toolExecutions: Array<{ tool: string; summary: string }>;
 }
 
 export interface RecipeNutritionCostOut {
@@ -84,17 +79,24 @@ export function useMiseAiApi() {
         headers: headers(),
       });
     },
-    chat(message: string, screenContext?: AiScreenContext) {
+    chat(message: string, screenContext?: AiScreenContext, images: File[] = []) {
+      const payload = {
+        message,
+        context: {
+          view: screenContext?.view || screenContext?.routeName || "recipes",
+          recipeSlug: screenContext?.recipeSlug || null,
+          shoppingListId: screenContext?.shoppingListId || null,
+        },
+      };
+      if (images.length) {
+        const body = new FormData();
+        body.set("payload", JSON.stringify(payload));
+        for (const image of images) body.append("images", image);
+        return $fetch<AiChatResponse>("/api/ai/chat/images", { method: "POST", body, headers: headers() });
+      }
       return $fetch<AiChatResponse>("/api/ai/chat", {
         method: "POST",
-        body: {
-          message,
-          context: {
-            view: screenContext?.view || screenContext?.routeName || "recipes",
-            recipeSlug: screenContext?.recipeSlug || null,
-            shoppingListId: screenContext?.shoppingListId || null,
-          },
-        },
+        body: payload,
         headers: headers(),
       });
     },
