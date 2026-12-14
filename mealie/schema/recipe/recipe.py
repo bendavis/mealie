@@ -296,6 +296,7 @@ class RecipeSummary(MealieOutModel):
             selectinload(RecipeModel.recipe_category),
             selectinload(RecipeModel.tags),
             selectinload(RecipeModel.tools).options(*ToolOut.loader_options()),
+            selectinload(RecipeModel.nutrition),
             joinedload(RecipeModel.user).load_only(User.household_id),
         ]
 
@@ -413,7 +414,7 @@ class RecipeOut(RecipeSummary):
 
 
 class RecipeLastMade(BaseModel):
-    timestamp: datetime.datetime
+    timestamp: datetime.datetime | None
 
 
 from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, IngredientUnitOut, RecipeIngredient  # noqa: E402
