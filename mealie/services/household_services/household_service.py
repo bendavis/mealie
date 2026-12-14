@@ -115,6 +115,10 @@ class HouseholdService(BaseService):
         """Sets 3-state pantry status ('in_stock', 'low', 'out') for a food in the household."""
         return self.repos.ingredient_foods.set_stock_status(food_id, self.household_id, stock_status)
 
+    def set_food_stock_statuses(self, statuses: dict[UUID4, str]) -> dict[UUID4, str]:
+        """Sets the pantry status of many foods at once and returns their names. Changes nothing if one is missing."""
+        return self.repos.ingredient_foods.set_stock_statuses(self.household_id, statuses)
+
     def set_want_to_try(self, recipe_slug: str | UUID, want_to_try: bool) -> HouseholdRecipeSummary:
         """Adds or removes a recipe from the household's persistent 'Want to Try Soon' queue."""
         now = datetime.now(UTC).replace(tzinfo=None) if want_to_try else None

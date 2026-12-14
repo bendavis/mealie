@@ -3,7 +3,7 @@
     v-model="calendar.lists[key]!"
     tag="div"
     :group="{ name: 'meals', pull: past ? 'clone' : true, put: true }"
-    :clone="copyMeal"
+    :clone="past ? copyMeal : keepMeal"
     class="meal-list"
     :class="[`meal-list--${density}`, { 'meal-list--row': row, 'meal-list--queue-over': isQueueDragOver }]"
     :data-index="calendar.indexOf(plan)"
@@ -57,6 +57,7 @@ import { getEntryTypeText } from "~/composables/use-group-mealplan";
 import type { MealDensity } from "~/composables/use-mealplan-calendar";
 import { useMealPlanCalendar } from "~/composables/use-mealplan-calendar";
 import { copyMeal, planKey } from "~/composables/use-mealplan-drag";
+import type { PlanEntryOut } from "~/lib/api/types/meal-plan";
 
 const props = defineProps<{
   plan: MealsByDate;
@@ -73,6 +74,9 @@ const props = defineProps<{
 }>();
 
 const calendar = useMealPlanCalendar();
+// VueDraggable passes every meal that changes lists through `clone`, not only copies from a past day.
+// A moved meal must keep its id, or the drop can't find it and the move is never saved.
+const keepMeal = (meal: PlanEntryOut) => meal;
 const auth = useMealieAuth();
 const isQueueDragOver = ref(false);
 

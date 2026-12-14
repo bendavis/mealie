@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mealie — Concept 2: Mise (Swiss Utility & Bento)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F5F6F8;
+      --surface: #FFFFFF;
+      --surface-2: #ECEFF3;
+      --border: #E2E6EC;
+      --border-strong: #CBD2DC;
+      --text: #0F172A;
+      --text-muted: #475569;
+      --text-faint: #94A3B8;
+      --primary: #E85D04;
+      --primary-soft: rgba(232, 93, 4, 0.10);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.10);
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, monospace;
+      --radius: 10px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0B0D10;
+      --surface: #13161C;
+      --surface-2: #1B2029;
+      --border: #232832;
+      --border-strong: #323947;
+      --text: #F8FAFC;
+      --text-muted: #94A3B8;
+      --text-faint: #64748B;
+      --primary: #FF7A2F;
+      --primary-soft: rgba(255, 122, 47, 0.14);
+      --green: #34D399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+
+    /* Shell: Icon Rail + Main */
+    .shell {
+      display: grid;
+      grid-template-columns: 60px 1fr;
+      min-height: 100vh;
+    }
+
+    .rail {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 14px 0;
+      gap: 6px;
+    }
+    .rail-logo {
+      width: 34px; height: 34px;
+      border-radius: 8px;
+      background: var(--text);
+      color: var(--bg);
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 14px;
+      display: grid; place-items: center;
+      margin-bottom: 14px;
+    }
+    .rail-btn {
+      width: 40px; height: 40px;
+      border-radius: 8px;
+      display: grid; place-items: center;
+      color: var(--text-muted);
+      font-size: 17px;
+      position: relative;
+      transition: all 0.12s ease;
+    }
+    .rail-btn:hover { background: var(--surface-2); color: var(--text); }
+    .rail-btn.active { background: var(--primary-soft); color: var(--primary); }
+    .rail-spacer { flex: 1; }
+
+    /* Top Command Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 25;
+      height: 56px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .cmd-search {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      width: 380px;
+      max-width: 100%;
+    }
+    .cmd-search input {
+      border: none; background: none; outline: none;
+      font-size: 13.5px; color: var(--text); width: 100%;
+    }
+    .kbd {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-faint);
+      white-space: nowrap;
+    }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .btn-accent {
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-ghost {
+      padding: 7px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .btn-ghost:hover { border-color: var(--border-strong); color: var(--text); }
+
+    /* Content */
+    .content { padding: 24px; max-width: 1320px; margin: 0 auto; }
+
+    /* Bento Grid */
+    .bento {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .panel-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-faint);
+      font-weight: 600;
+    }
+    .tag-green {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--green-soft);
+      color: var(--green);
+      font-weight: 600;
+    }
+
+    .tonight-row {
+      display: grid;
+      grid-template-columns: 150px 1fr;
+      gap: 16px;
+      align-items: center;
+    }
+    .tonight-thumb {
+      width: 100%; height: 132px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .mono-stats {
+      display: flex;
+      gap: 12px;
+      margin: 10px 0 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .mini-list { display: flex; flex-direction: column; gap: 8px; }
+    .mini-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .mini-row.done { opacity: 0.45; text-decoration: line-through; }
+    .mono { font-family: var(--mono); font-size: 12px; color: var(--text-muted); }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .seg-control {
+      display: inline-flex;
+      background: var(--surface-2);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+    }
+
+    /* Dense Swiss Recipe Cards */
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .swiss-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .swiss-card:hover { border-color: var(--primary); }
+    .swiss-img {
+      height: 136px;
+      width: 100%;
+      object-fit: cover;
+      display: block;
+      border-bottom: 1px solid var(--border);
+    }
+    .swiss-body { padding: 12px 14px; }
+    .swiss-title { font-size: 14.5px; font-weight: 600; margin-bottom: 6px; line-height: 1.3; }
+    .swiss-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* Table mode */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th {
+      text-align: left;
+      padding: 10px 14px;
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--text-faint);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    td { padding: 11px 14px; border-bottom: 1px solid var(--border); }
+    tr:last-child td { border-bottom: none; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: var(--bg); }
+
+    /* Views */
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Store Mode Shopping List */
+    .store-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin-bottom: 16px;
+    }
+    .shop-list {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .shop-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .shop-row:last-child { border-bottom: none; }
+    .shop-row.done { opacity: 0.45; }
+    .shop-row.done .shop-name { text-decoration: line-through; }
+    .box {
+      width: 20px; height: 20px;
+      border-radius: 5px;
+      border: 1.5px solid var(--border-strong);
+      display: grid; place-items: center;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .shop-row.done .box { background: var(--green); border-color: var(--green); color: #fff; }
+    .aisle-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      color: var(--text-muted);
+    }
+
+    /* Drawer Modal */
+    .drawer-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      display: none; justify-content: flex-end; z-index: 60;
+    }
+    .drawer-bg.open { display: flex; }
+    .drawer {
+      width: 480px; max-width: 100%; height: 100%;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 22px;
+    }
+
+    /* Mobile Docked Tab Bar */
+    .mobile-tabs {
+      display: none;
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: 62px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      z-index: 40;
+      grid-template-columns: repeat(5, 1fr);
+    }
+    .mtab {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .mtab.active { color: var(--primary); font-weight: 600; }
+
+    @media (max-width: 1080px) {
+      .bento { grid-template-columns: 1fr 1fr; }
+      .grid-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .shell { grid-template-columns: 1fr; }
+      .rail { display: none; }
+      .topbar { padding: 0 14px; }
+      .kbd { display: none; }
+      .btn-accent span.txt { display: none; }
+      .content { padding: 14px 14px 80px; }
+      .bento { grid-template-columns: 1fr; }
+      .tonight-row { grid-template-columns: 1fr; }
+      .tonight-thumb { height: 160px; }
+      .grid-cards { grid-template-columns: 1fr; }
+      .mobile-tabs { display: grid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail">
+      <div class="rail-logo">M/</div>
+      <button class="rail-btn active" data-view="dashboard" onclick="switchView('dashboard')" title="Dashboard & Recipes">⊞</button>
+      <button class="rail-btn" data-view="planner" onclick="switchView('planner')" title="Meal Plan">📅</button>
+      <button class="rail-btn" data-view="shopping" onclick="switchView('shopping')" title="Shopping List">☑</button>
+      <div class="rail-spacer"></div>
+      <button class="rail-btn" onclick="toggleTheme()" title="Toggle Light/Dark">◐</button>
+    </aside>
+
+    <div>
+      <header class="topbar">
+        <div class="cmd-search">
+          <span style="color:var(--text-faint)">⌕</span>
+          <input id="q" type="text" placeholder="Search recipes, pantry, commands..." oninput="renderRecipes()" />
+          <span class="kbd">⌘K</span>
+        </div>
+        <div class="top-actions">
+          <button class="btn-ghost" onclick="toggleTheme()">◐ Theme</button>
+          <button class="btn-accent" onclick="alert('Paste URL or run AI Recipe Import')">＋ <span class="txt">Import</span></button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- DASHBOARD + RECIPES VIEW -->
+        <section id="view-dashboard" class="view active">
+          <div class="bento">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-label">TONIGHT · DINNER</span>
+                <span class="tag-green">100% PANTRY</span>
+              </div>
+              <div class="tonight-row">
+                <img class="tonight-thumb" src="https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=600&q=80" alt="Salmon" />
+                <div>
+                  <h2 style="font-size:18px; font-weight:600; letter-spacing:-0.02em;">Miso-Butter Glazed Salmon</h2>
+                  <div class="mono-stats">
+                    <span>25m</span>
+                    <span>4 srv</span>
+                    <span>540 kcal</span>
+                  </div>
+                  <button class="btn-accent" onclick="openDrawer(0)">Open Cook View →</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-label">SHOPPING · 4 LEFT</span>
+                <button class="mono" style="color:var(--primary)" onclick="switchView('shopping')">Store Mode →</button>
+              </div>
+              <div class="mini-list" id="miniShop"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-label">WEEKLY PLAN</span>
+                <button class="mono" style="color:var(--primary)" onclick="switchView('planner')">Full Grid →</button>
+              </div>
+              <div class="mini-list">
+                <div class="mini-row" onclick="openDrawer(0)"><span>Miso Glazed Salmon</span><span class="mono">MON</span></div>
+                <div class="mini-row" onclick="openDrawer(1)"><span>Cacio e Pepe</span><span class="mono">TUE</span></div>
+                <div class="mini-row" onclick="openDrawer(4)"><span>Harissa Harvest Bowl</span><span class="mono">WED</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <h3 style="font-size:15px; font-weight:600;">All Recipes</h3>
+              <span class="mono" id="countMono">6 items</span>
+            </div>
+            <div class="seg-control">
+              <button class="seg-btn active" id="modeGrid" onclick="setLayout('grid')">Grid</button>
+              <button class="seg-btn" id="modeTable" onclick="setLayout('table')">Table</button>
+            </div>
+          </div>
+
+          <div id="recipesContainer"></div>
+        </section>
+
+        <!-- PLANNER VIEW -->
+        <section id="view-planner" class="view">
+          <div class="toolbar">
+            <h2 style="font-size:18px; font-weight:600;">Weekly Meal Schedule</h2>
+            <button class="btn-accent" onclick="switchView('shopping')">Sync Groceries</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Day</th><th>Lunch</th><th>Dinner</th><th>Prep Time</th><th>Pantry</th></tr></thead>
+              <tbody>
+                <tr onclick="openDrawer(0)"><td class="mono">MON · TODAY</td><td>Tomato Basil Soup</td><td><strong>Miso-Butter Salmon</strong></td><td class="mono">25m</td><td><span class="tag-green">READY</span></td></tr>
+                <tr onclick="openDrawer(1)"><td class="mono">TUE · DEC 8</td><td>Leftovers</td><td><strong>Cacio e Pepe</strong></td><td class="mono">20m</td><td><span class="tag-green">READY</span></td></tr>
+                <tr onclick="openDrawer(4)"><td class="mono">WED · DEC 9</td><td>Harvest Salad</td><td><strong>Harissa Harvest Bowl</strong></td><td class="mono">30m</td><td><span class="tag-green">READY</span></td></tr>
+                <tr onclick="openDrawer(5)"><td class="mono">THU · DEC 10</td><td>—</td><td><strong>Crispy Herb Skillet Chicken</strong></td><td class="mono">35m</td><td class="mono">5/6</td></tr>
+                <tr onclick="openDrawer(2)"><td class="mono">FRI · DEC 11</td><td>—</td><td><strong>Rosemary Focaccia</strong></td><td class="mono">45m</td><td><span class="tag-green">READY</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SHOPPING VIEW -->
+        <section id="view-shopping" class="view">
+          <div class="store-bar">
+            <div>
+              <div style="font-weight:600; font-size:15px;">Grocery List</div>
+              <div class="mono" id="shopStats">4 remaining</div>
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; cursor:pointer;">
+              <input type="checkbox" id="storeModeToggle" onchange="renderShop()" />
+              Hide Checked (Store Mode)
+            </label>
+          </div>
+          <div class="shop-list" id="shopList"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Docked 5-Tab Bar -->
+  <nav class="mobile-tabs">
+    <button class="mtab active" data-view="dashboard" onclick="switchView('dashboard')"><span>⊞</span>Home</button>
+    <button class="mtab" data-view="planner" onclick="switchView('planner')"><span>📅</span>Plan</button>
+    <button class="mtab" data-view="shopping" onclick="switchView('shopping')"><span>☑</span>Shop</button>
+    <button class="mtab" onclick="alert('Paste URL or AI Scan')"><span>＋</span>Add</button>
+    <button class="mtab" onclick="toggleTheme()"><span>◐</span>Theme</button>
+  </nav>
+
+  <!-- Slide-Over Cook Drawer -->
+  <div class="drawer-bg" id="drawerBg" onclick="if(event.target===this) closeDrawer()">
+    <div class="drawer" id="drawerContent"></div>
+  </div>
+
+  <script>
+    const RECIPES = [
+      { title: "Miso-Butter Glazed Salmon", cat: "Seafood", time: "25m", kcal: "540", stock: "100%", img: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=600&q=80", ings: ["4 salmon fillets", "2 tbsp white miso", "2 tbsp butter", "1 tbsp mirin", "2 bunches broccolini"], steps: ["Preheat broiler to high.", "Whisk miso, butter, mirin, ginger.", "Glaze salmon and broil 8 min until caramelized."] },
+      { title: "Cacio e Pepe", cat: "Pasta", time: "20m", kcal: "610", stock: "100%", img: "https://images.unsplash.com/photo-1621996346565-e3dbc646d5a9?auto=format&fit=crop&w=600&q=80", ings: ["400g spaghetti", "180g Pecorino Romano", "2 tsp cracked black pepper"], steps: ["Toast pepper dry in pan.", "Boil pasta, reserve 1.5c starchy water.", "Emulsify cheese off-heat into glossy sauce."] },
+      { title: "Rosemary Focaccia", cat: "Baking", time: "45m", kcal: "320", stock: "100%", img: "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=600&q=80", ings: ["500g bread flour", "400ml water", "7g yeast", "4 tbsp olive oil", "Rosemary & salt"], steps: ["Mix high-hydration dough and cold ferment.", "Dimple in oiled tray.", "Bake 22 min at 430°F."] },
+      { title: "Roasted Tomato Soup", cat: "Soup", time: "35m", kcal: "290", stock: "80%", img: "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=600&q=80", ings: ["1.2kg Roma tomatoes", "1 bulb garlic", "1 onion", "500ml veg stock"], steps: ["Roast veggies at 425°F for 25 min.", "Blend smooth with stock and basil."] },
+      { title: "Harissa Harvest Bowl", cat: "Healthy", time: "30m", kcal: "480", stock: "100%", img: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=600&q=80", ings: ["2 sweet potatoes", "1 can chickpeas", "2 tbsp harissa", "200g farro"], steps: ["Roast harissa potatoes & chickpeas 22 min.", "Serve over farro with tahini."] },
+      { title: "Crispy Skillet Chicken", cat: "Dinner", time: "35m", kcal: "590", stock: "83%", img: "https://images.unsplash.com/photo-1532550907401-a500c9a57435?auto=format&fit=crop&w=600&q=80", ings: ["6 chicken thighs", "4 cloves garlic", "Fresh thyme", "1/2c white wine"], steps: ["Render skin-side down 12 min.", "Flip, deglaze with wine, roast 14 min."] }
+    ];
+
+    let layoutMode = 'grid';
+    let shop = [
+      { name: "Broccolini", qty: "2 bch", aisle: "PRODUCE", done: false },
+      { name: "Wild Salmon Fillets", qty: "4 pcs", aisle: "SEAFOOD", done: false },
+      { name: "Pecorino Romano", qty: "200g", aisle: "DAIRY", done: false },
+      { name: "White Miso Paste", qty: "1 tub", aisle: "PANTRY", done: false },
+      { name: "Roma Tomatoes", qty: "1.2kg", aisle: "PRODUCE", done: true }
+    ];
+
+    function toggleTheme() {
+      const h = document.documentElement;
+      h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark';
+    }
+    function switchView(v) {
+      document.querySelectorAll('.view').forEach(el => el.classList.remove('active'));
+      document.getElementById('view-' + v).classList.add('active');
+      document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    }
+    function setLayout(m) {
+      layoutMode = m;
+      document.getElementById('modeGrid').classList.toggle('active', m === 'grid');
+      document.getElementById('modeTable').classList.toggle('active', m === 'table');
+      renderRecipes();
+    }
+    function renderRecipes() {
+      const q = (document.getElementById('q').value || '').toLowerCase();
+      const list = RECIPES.filter(r => r.title.toLowerCase().includes(q) || r.cat.toLowerCase().includes(q));
+      document.getElementById('countMono').textContent = `${list.length} items`;
+      const container = document.getElementById('recipesContainer');
+      if (layoutMode === 'grid') {
+        container.innerHTML = `<div class="grid-cards">${list.map(r => {
+          const i = RECIPES.indexOf(r);
+          return `<div class="swiss-card" onclick="openDrawer(${i})">
+            <img class="swiss-img" src="${r.img}" alt="">
+            <div class="swiss-body">
+              <div class="swiss-title">${r.title}</div>
+              <div class="swiss-meta"><span>${r.time} · ${r.kcal} kcal</span><span style="color:var(--green)">${r.stock}</span></div>
+            </div>
+          </div>`;
+        }).join('')}</div>`;
+      } else {
+        container.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>Recipe</th><th>Category</th><th>Time</th><th>Calories</th><th>Pantry</th></tr></thead>
+          <tbody>${list.map(r => {
+            const i = RECIPES.indexOf(r);
+            return `<tr onclick="openDrawer(${i})"><td><strong>${r.title}</strong></td><td class="mono">${r.cat}</td><td class="mono">${r.time}</td><td class="mono">${r.kcal}</td><td><span class="tag-green">${r.stock}</span></td></tr>`;
+          }).join('')}</tbody></table></div>`;
+      }
+    }
+    function renderShop() {
+      const hideDone = document.getElementById('storeModeToggle')?.checked;
+      const left = shop.filter(s => !s.done).length;
+      document.getElementById('shopStats').textContent = `${left} remaining · ${shop.length - left} checked`;
+      document.getElementById('miniShop').innerHTML = shop.slice(0, 3).map((s, i) => `
+        <div class="mini-row ${s.done ? 'done' : ''}" onclick="toggleShop(${i})">
+          <span>${s.done ? '☑' : '☐'} ${s.name}</span><span class="mono">${s.qty}</span>
+        </div>
+      `).join('');
+      document.getElementById('shopList').innerHTML = shop
+        .map((s, i) => ({ ...s, i }))
+        .filter(s => !hideDone || !s.done)
+        .map(s => `
+          <div class="shop-row ${s.done ? 'done' : ''}" onclick="toggleShop(${s.i})">
+            <div class="box">${s.done ? '✓' : ''}</div>
+            <span class="shop-name" style="flex:1; font-weight:500;">${s.name}</span>
+            <span class="aisle-pill">${s.aisle}</span>
+            <span class="mono">${s.qty}</span>
+          </div>
+        `).join('');
+    }
+    function toggleShop(i) { shop[i].done = !shop[i].done; renderShop(); }
+    function openDrawer(i) {
+      const r = RECIPES[i];
+      document.getElementById('drawerContent').innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+          <span class="panel-label">${r.cat} · ${r.time} · ${r.kcal} KCAL</span>
+          <button class="btn-ghost" onclick="closeDrawer()">✕ Close</button>
+        </div>
+        <img src="${r.img}" style="width:100%; height:190px; object-fit:cover; border-radius:8px; margin-bottom:16px; border:1px solid var(--border);" />
+        <h2 style="font-size:22px; font-weight:700; letter-spacing:-0.02em; margin-bottom:18px;">${r.title}</h2>
+        <div class="panel-label" style="margin-bottom:8px;">INGREDIENTS</div>
+        <div class="mini-list" style="margin-bottom:20px;">
+          ${r.ings.map(x => `<div class="mini-row" onclick="this.classList.toggle('done')"><span>☐ ${x}</span></div>`).join('')}
+        </div>
+        <div class="panel-label" style="margin-bottom:8px;">EXECUTION STEPS</div>
+        <div class="mini-list">
+          ${r.steps.map((s, n) => `<div class="mini-row" style="align-items:flex-start; gap:10px;" onclick="this.classList.toggle('done')"><span class="mono" style="color:var(--primary)">0${n+1}</span><span style="flex:1; line-height:1.5;">${s}</span></div>`).join('')}
+        </div>
+      `;
+      document.getElementById('drawerBg').classList.add('open');
+    }
+    function closeDrawer() { document.getElementById('drawerBg').classList.remove('open'); }
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.theme) document.documentElement.dataset.theme = e.data.theme;
+    });
+    renderRecipes();
+    renderShop();
+  </script>
+</body>
+</html>
