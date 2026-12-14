@@ -77,6 +77,7 @@ class AlchemyExporter(BaseService):
         "revoked_at",
         "locked_at",
         "last_made",
+        "want_to_try_at",
         "completed_date",
         "tokens_valid_after",
     }

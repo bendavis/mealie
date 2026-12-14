@@ -1,7 +1,9 @@
 import shutil
 from collections import Counter
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
+from typing import Any
 
 from fastapi import Depends, File, Form, HTTPException
 from pydantic import UUID4
@@ -196,26 +198,7 @@ class RecipeTimelineEventsController(BaseCrudController):
                 if ev.recipe_id not in last_made_by_recipe or ev_date > last_made_by_recipe[ev.recipe_id]:
                     last_made_by_recipe[ev.recipe_id] = ev_date
 
-        # Calculate current & best streak
-        current_streak = 0
-        cursor = today
-        while cursor in cooked_dates or (cursor == today and (today - timedelta(days=1)) in cooked_dates):
-            if cursor in cooked_dates:
-                current_streak += 1
-            elif cursor == today:
-                cursor -= timedelta(days=1)
-                continue
-            else:
-                break
-            cursor -= timedelta(days=1)
-
-        best_streak = 0
-        run = 0
-        prev_d: date | None = None
-        for d in sorted(cooked_dates):
-            run = run + 1 if (prev_d and (d - prev_d).days == 1) else 1
-            best_streak = max(best_streak, run)
-            prev_d = d
+        current_streak, best_streak = _streaks(cooked_dates, today)
 
         # Resolve recipe metadata for top, overdue, categories, ingredients, macros, and notes
         all_library = self.group_recipes.get_all()
@@ -250,44 +233,11 @@ class RecipeTimelineEventsController(BaseCrudController):
                     )
         overdue.sort(key=lambda x: (-(x.rating or 0.0), -x.days_since_made))
 
-        # Category mix, most-used ingredients, macros & cost across cooked dishes (fallback to library sample if 0 cooks)
-        cat_counts: Counter[str] = Counter()
-        ing_counts: Counter[str] = Counter()
-        cal_vals: list[float] = []
-        prot_vals: list[float] = []
-        cost_vals: list[float] = []
-
+        # Category mix, ingredients, macros, and cost of cooked dishes, or of a library sample when nothing was cooked
         sample_pairs = list(recipe_counts.items()) if recipe_counts else [(r.id, 1) for r in all_library[:30]]
-        for rid, weight in sample_pairs:
-            rec = _load_recipe(rid)
-            if not rec:
-                continue
-            cats = getattr(rec, "recipe_category", None) or []
-            if cats:
-                for c in cats:
-                    if c.name:
-                        cat_counts[c.name] += weight
-            else:
-                cat_counts["Uncategorized"] += weight
-
-            ings = getattr(rec, "recipe_ingredient", None) or []
-            cost_vals.append(max(2.25, round(len(ings) * 0.72, 2)))
-            for ing in ings:
-                fname = (ing.food.name if ing.food and ing.food.name else "").strip()
-                if fname and len(fname) > 2:
-                    ing_counts[fname.title()] += weight
-
-            nut = getattr(rec, "nutrition", None)
-            if nut:
-                for attr, bucket in (("calories", cal_vals), ("protein_content", prot_vals)):
-                    raw = getattr(nut, attr, None)
-                    if raw:
-                        digits = "".join(ch for ch in str(raw) if ch.isdigit() or ch == ".")
-                        if digits:
-                            try:
-                                bucket.append(float(digits))
-                            except ValueError:
-                                pass
+        mix = _dish_mix([(rec, weight) for rid, weight in sample_pairs if (rec := _load_recipe(rid))])
+        cat_counts, ing_counts = mix.categories, mix.ingredients
+        cal_vals, prot_vals, cost_vals = mix.calories, mix.protein, mix.cost
 
         total_cat = sum(cat_counts.values()) or 1
         category_breakdown = [
@@ -431,3 +381,75 @@ class RecipeTimelineEventsController(BaseCrudController):
                 )
 
         return UpdateImageResponse(image=TimelineEventImage.has_image.value)
+
+
+def _streaks(cooked_dates: set[date], today: date) -> tuple[int, int]:
+    """The current and the best run of consecutive cooked days. The current run may start yesterday."""
+    current_streak = 0
+    cursor = today
+    while cursor in cooked_dates or (cursor == today and (today - timedelta(days=1)) in cooked_dates):
+        if cursor in cooked_dates:
+            current_streak += 1
+        elif cursor == today:
+            cursor -= timedelta(days=1)
+            continue
+        else:
+            break
+        cursor -= timedelta(days=1)
+
+    best_streak = 0
+    run = 0
+    prev_d: date | None = None
+    for d in sorted(cooked_dates):
+        run = run + 1 if (prev_d and (d - prev_d).days == 1) else 1
+        best_streak = max(best_streak, run)
+        prev_d = d
+    return current_streak, best_streak
+
+
+def _first_number(raw: object) -> float | None:
+    """The digits and dots of a nutrition value as a number, e.g. "420 kcal" -> 420.0."""
+    digits = "".join(ch for ch in str(raw) if ch.isdigit() or ch == ".")
+    if not digits:
+        return None
+    try:
+        return float(digits)
+    except ValueError:
+        return None
+
+
+@dataclass
+class _DishMix:
+    categories: Counter[str] = field(default_factory=Counter)
+    ingredients: Counter[str] = field(default_factory=Counter)
+    calories: list[float] = field(default_factory=list)
+    protein: list[float] = field(default_factory=list)
+    cost: list[float] = field(default_factory=list)
+
+
+def _dish_mix(recipes: list[tuple[Any, int]]) -> _DishMix:
+    """Counts categories and ingredients, weighted by cook count, and collects calories, protein, and cost."""
+    mix = _DishMix()
+    for rec, weight in recipes:
+        cats = getattr(rec, "recipe_category", None) or []
+        if cats:
+            for c in cats:
+                if c.name:
+                    mix.categories[c.name] += weight
+        else:
+            mix.categories["Uncategorized"] += weight
+
+        ings = getattr(rec, "recipe_ingredient", None) or []
+        mix.cost.append(max(2.25, round(len(ings) * 0.72, 2)))
+        for ing in ings:
+            fname = (ing.food.name if ing.food and ing.food.name else "").strip()
+            if fname and len(fname) > 2:
+                mix.ingredients[fname.title()] += weight
+
+        nut = getattr(rec, "nutrition", None)
+        if nut:
+            for attr, bucket in (("calories", mix.calories), ("protein_content", mix.protein)):
+                raw = getattr(nut, attr, None)
+                if raw and (value := _first_number(raw)) is not None:
+                    bucket.append(value)
+    return mix

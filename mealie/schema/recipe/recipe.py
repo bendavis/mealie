@@ -296,6 +296,7 @@ class RecipeSummary(MealieOutModel):
             selectinload(RecipeModel.recipe_category),
             selectinload(RecipeModel.tags),
             selectinload(RecipeModel.tools).options(*ToolOut.loader_options()),
+            selectinload(RecipeModel.nutrition),
             joinedload(RecipeModel.user).load_only(User.household_id),
         ]
 
