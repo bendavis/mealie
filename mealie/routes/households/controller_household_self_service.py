@@ -14,10 +14,16 @@ from mealie.schema.household import HouseholdOut, HouseholdRecipeSummary
 from mealie.schema.household.household_permissions import SetPermissions
 from mealie.schema.household.household_preferences import HouseholdPreferencesOut, HouseholdPreferencesUpdate
 from mealie.schema.household.household_statistics import HouseholdStatistics
+from mealie.schema.household.pantry import Barcode, PantryFoodCreate, PantryProductOut
 from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut
 from mealie.schema.response.pagination import PaginationBase, PaginationQuery
 from mealie.schema.user.user import UserOut
 from mealie.services.household_services.household_service import HouseholdService
+from mealie.services.household_services.open_food_facts import (
+    OpenFoodFactsError,
+    OpenFoodFactsNotConfigured,
+    OpenFoodFactsService,
+)
 from mealie.services.query_filter.builder import QueryFilterBuilder
 
 
@@ -102,6 +108,27 @@ class HouseholdSelfServiceController(BaseUserController):
         """Returns 3-state pantry statuses ('in_stock' | 'low') for foods in the household pantry"""
         raw = self.service.get_pantry_statuses()
         return PantryStatusesOut(statuses={str(k): v for k, v in raw.items()})
+
+    @router.get("/pantry/barcodes/{barcode}", response_model=PantryProductOut)
+    async def lookup_pantry_barcode(self, barcode: Barcode) -> PantryProductOut:
+        """Find a packaged food by its barcode in Open Food Facts."""
+        try:
+            product = await OpenFoodFactsService.lookup_barcode(barcode)
+        except OpenFoodFactsNotConfigured as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+        except OpenFoodFactsError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        if product is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No named product found for this barcode.")
+        return product
+
+    @router.post("/pantry/foods", response_model=IngredientFoodOut)
+    def add_pantry_food(self, data: PantryFoodCreate) -> IngredientFoodOut:
+        """Mark a named food as in stock in the current household."""
+        food = self.service.add_pantry_food(data.name, can_create=self.user.can_organize)
+        if food is None:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "You need permission to create new foods in this group.")
+        return food
 
     @router.put("/pantry/{food_id}/status", response_model=IngredientFoodOut)
     def set_food_pantry_status(self, food_id: UUID4, payload: PantryStatusUpdate):

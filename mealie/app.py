@@ -22,6 +22,7 @@ from mealie.core.root_logger import get_logger
 from mealie.core.settings import branding
 from mealie.core.settings.static import APP_VERSION
 from mealie.mcp.ask_ai import private_mcp
+from mealie.mcp.open_food_facts import food_mcp
 from mealie.mcp.server import mcp, register_mcp_routes
 from mealie.middleware.body_size_limit import BodySizeLimitMiddleware
 from mealie.middleware.locale_context import LocaleContextMiddleware
@@ -101,7 +102,7 @@ async def lifespan_fn(_: FastAPI) -> AsyncGenerator[None]:
             f"({', '.join(sorted(branding.ALLOWED_IMAGE_SUFFIXES))}); falling back to the default logo"
         )
 
-    async with mcp.session_manager.run(), ask_ai_acp.supervise(private_mcp):
+    async with mcp.session_manager.run(), food_mcp.session_manager.run(), ask_ai_acp.supervise(private_mcp):
         yield
 
     logger.info("-----SYSTEM SHUTDOWN----- \n")

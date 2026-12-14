@@ -1,6 +1,7 @@
 package io.mealie.mise.data.api
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.Field
@@ -46,6 +47,7 @@ data class RecipeSummaryDto(
     val nutrition: NutritionDto? = null,
     val recipeCategory: List<TagOrCatDto> = emptyList(),
     val tags: List<TagOrCatDto> = emptyList(),
+    val updatedAt: String? = null,
 )
 
 @Serializable
@@ -92,6 +94,7 @@ data class RecipeDetailDto(
     val tags: List<TagOrCatDto> = emptyList(),
     val recipeIngredient: List<RecipeIngredientDto> = emptyList(),
     val recipeInstructions: List<RecipeInstructionDto> = emptyList(),
+    val updatedAt: String? = null,
 )
 
 @Serializable
@@ -201,6 +204,17 @@ data class PantryStatusUpdateDto(val status: String)
 
 @Serializable
 data class PantryStatusesDto(val statuses: Map<String, String> = emptyMap())
+
+@Serializable
+data class PantryProductDto(
+    val barcode: String,
+    val name: String,
+    val brands: String? = null,
+    val quantity: String? = null,
+)
+
+@Serializable
+data class PantryFoodCreateDto(val name: String)
 
 @Serializable
 data class MarkCookedDto(
@@ -322,6 +336,8 @@ interface MealieApiService {
         @Query("page") page: Int = 1,
         @Query("perPage") perPage: Int = 100,
         @Query("search") search: String? = null,
+        @Query("orderBy") orderBy: String? = null,
+        @Query("orderDirection") orderDirection: String? = null,
     ): RecipePageDto
 
     @GET("/api/recipes/{slug}")
@@ -351,6 +367,12 @@ interface MealieApiService {
     @GET("/api/households/pantry/statuses")
     suspend fun getPantryStatuses(): PantryStatusesDto
 
+    @GET("/api/households/pantry/barcodes/{barcode}")
+    suspend fun lookupPantryBarcode(@Path("barcode") barcode: String): PantryProductDto
+
+    @POST("/api/households/pantry/foods")
+    suspend fun addPantryFood(@Body food: PantryFoodCreateDto): FoodItemDto
+
     @PUT("/api/households/pantry/{foodId}/status")
     suspend fun setPantryStatus(
         @Path("foodId") foodId: String,
@@ -359,6 +381,9 @@ interface MealieApiService {
 
     @GET("/api/foods")
     suspend fun getFoods(@Query("perPage") perPage: Int = 500): FoodPageDto
+
+    @GET("/api/foods/{id}")
+    suspend fun getFood(@Path("id") id: String): FoodItemDto
 
     @GET("/api/households/shopping/lists")
     suspend fun getShoppingLists(@Query("perPage") perPage: Int = 50): ShoppingListPageDto
@@ -388,7 +413,7 @@ interface MealieApiService {
     suspend fun getMealPlans(
         @Query("start_date") startDate: String,
         @Query("end_date") endDate: String,
-        @Query("perPage") perPage: Int = 100,
+        @Query("perPage") perPage: Int = 500,
     ): MealPlanPageDto
 
     @POST("/api/households/mealplans")
@@ -396,6 +421,17 @@ interface MealieApiService {
 
     @DELETE("/api/households/mealplans/{itemId}")
     suspend fun deleteMealPlan(@Path("itemId") itemId: Int)
+
+    /** Raw entry (incl. groupId/userId/recipeScale/timelineEventId) so a PUT can round-trip it unchanged. */
+    @GET("/api/households/mealplans/{itemId}")
+    suspend fun getMealPlanRaw(@Path("itemId") itemId: Int): JsonObject
+
+    /** Full-replace update (PlanEntryUpdate): send the round-tripped entry with only the date changed. */
+    @PUT("/api/households/mealplans/{itemId}")
+    suspend fun updateMealPlanRaw(
+        @Path("itemId") itemId: Int,
+        @Body body: JsonObject,
+    ): MealPlanEntryDto
 
     @POST("/api/households/mealplans/{itemId}/cooked")
     suspend fun markMealPlanCooked(

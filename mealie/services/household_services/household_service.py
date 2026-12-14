@@ -108,6 +108,9 @@ class HouseholdService(BaseService):
         """Returns {food_id: 'in_stock' | 'low'} for all pantry items in the household."""
         return self.repos.ingredient_foods.get_stock_statuses(self.household_id)
 
+    def add_pantry_food(self, name: str, *, can_create: bool) -> IngredientFoodOut | None:
+        return self.repos.ingredient_foods.add_to_pantry(name, self.group_id, self.household_id, can_create=can_create)
+
     def set_food_stock_status(self, food_id: UUID4, stock_status: str) -> IngredientFoodOut | None:
         """Sets 3-state pantry status ('in_stock', 'low', 'out') for a food in the household."""
         return self.repos.ingredient_foods.set_stock_status(food_id, self.household_id, stock_status)

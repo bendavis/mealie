@@ -12,6 +12,7 @@ from mealie.core.config import get_app_settings
 from mealie.schema.ai.mise_ai import AiChatRequest, AiChatResponse
 from mealie.services.ai import ask_ai_acp
 from mealie.services.ai.mise_ai_service import MiseAiService
+from mealie.services.household_services.open_food_facts import OpenFoodFactsService
 from tests.utils import TestUser, api_routes
 
 CHAT = api_routes.ai_chat
@@ -41,7 +42,7 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
         def send(**message):
             print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
 
-        def call_mcp(server, name):
+        def call_mcp(server, name, arguments=None):
             headers = {header["name"]: header["value"] for header in server["headers"]}
             headers.update({
                 "Accept": "application/json, text/event-stream",
@@ -56,7 +57,7 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
                 "method": "tools/call",
                 "params": {
                     "name": name,
-                    "arguments": {},
+                    "arguments": arguments or {},
                     "_meta": {
                         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
                         "io.modelcontextprotocol/clientCapabilities": {},
@@ -87,17 +88,26 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
                 result = {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"resume": {}}}}
             elif method in ("session/new", "session/resume"):
                 assert Path.cwd() == Path(params["cwd"])
-                server, = params["mcpServers"]
-                assert server["name"] == "mealie"
+                mealie, food_facts = params["mcpServers"]
+                assert mealie["name"] == "mealie"
+                assert food_facts["name"] == "openfoodfacts"
+                assert food_facts["headers"] == mealie["headers"]
+                assert food_facts["url"].endswith("/open-food-facts")
                 session_id = params["sessionId"] if method == "session/resume" else str(uuid.uuid4())
-                profile = call_mcp(server, "get_profile")
-                sessions[session_id] = profile["id"]
+                profile = call_mcp(mealie, "get_profile")
+                sessions[session_id] = (profile["id"], food_facts)
                 result = {"sessionId": session_id}
             elif method == "session/prompt":
                 session_id = params["sessionId"]
                 state = Path(session_id)
                 count = int(state.read_text()) + 1 if state.exists() else 1
                 state.write_text(str(count))
+                profile_id, food_facts = sessions[session_id]
+                reply = f"{profile_id} turn {count}"
+                if params["prompt"][0]["text"].endswith("Look up a barcode"):
+                    assert ask(session_id, {"kind": "other", "name": "mcp__openfoodfacts__get_products"}) == "yes"
+                    product = call_mcp(food_facts, "get_products", {"barcodes": ["0012345678905"]})
+                    reply = product["name"]
                 if params["prompt"][0]["text"].endswith("Ask for permission"):
                     assert ask(session_id, {"kind": "execute", "title": "Run shell"}) == "no"
                     assert ask(session_id, {
@@ -108,7 +118,7 @@ def fake_acp(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
                     "sessionId": session_id,
                     "update": {
                         "sessionUpdate": "agent_message_chunk",
-                        "content": {"type": "text", "text": f"{sessions[session_id]} turn {count}"},
+                        "content": {"type": "text", "text": reply},
                     },
                 })
                 result = {"stopReason": "end_turn"}
@@ -198,5 +208,42 @@ def test_ask_ai_acp_permission_scope_restart_and_reset(
         assert new_chat.json()["reply"] == f"{member_id} turn 1"
     finally:
         client.put(SETTINGS, headers=admin_token, json={"acp_owner_only": False})
+        client.delete(CHAT, headers=user_token)
+        client.put(SETTINGS, headers=admin_token, json={"ask_ai_provider": "api"})
+
+
+def test_ask_ai_acp_can_call_open_food_facts(
+    fake_acp: None,
+    admin_token: dict[str, str],
+    user_token: dict[str, str],
+    mcp_client: TestClient,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    async def get_products(arguments: dict) -> dict[str, str]:
+        assert arguments == {"barcodes": ["0012345678905"]}
+        return {"name": "Fixture Oats"}
+
+    monkeypatch.setattr(OpenFoodFactsService, "get_products", staticmethod(get_products))
+    client = mcp_client
+    settings = client.put(SETTINGS, headers=admin_token, json={"ask_ai_provider": "codex", "acp_owner_only": False})
+    assert settings.status_code == 200, settings.text
+    try:
+        restart = client.post(api_routes.admin_mcp_ask_ai_restart, headers=admin_token)
+        assert restart.json()["acp_status"] == "running"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            send = pool.submit(client.post, CHAT, headers=user_token, json={"message": "Look up a barcode"})
+            deadline = monotonic() + 10
+            while monotonic() < deadline and not send.done():
+                permission = client.get(CHAT, headers=user_token).json()["permission"]
+                if permission:
+                    assert permission["title"] == "Open Food Facts product lookup"
+                    url = api_routes.ai_chat_permissions_permission_id(permission["id"])
+                    assert client.post(url, headers=user_token, json={"allow": True}).status_code == 204
+                    break
+                sleep(0.05)
+            response = send.result(timeout=10)
+        assert response.status_code == 200, response.text
+        assert response.json()["reply"] == "Fixture Oats"
+    finally:
         client.delete(CHAT, headers=user_token)
         client.put(SETTINGS, headers=admin_token, json={"ask_ai_provider": "api"})
