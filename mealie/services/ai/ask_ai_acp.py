@@ -112,31 +112,6 @@ class Turn:
             )
         return calls
 
-    def tool_calls(self) -> list[AiChatToolCall]:
-        calls = []
-        for tool_id, tool in self.tools.items():
-            title = next(
-                (
-                    value.strip()
-                    for key in ("title", "name")
-                    if isinstance(value := tool.get(key), str) and value.strip()
-                ),
-                None,
-            )
-            status = tool.get("status")
-            calls.append(
-                AiChatToolCall(
-                    id=tool_id,
-                    title=title,
-                    status=(
-                        AiChatToolStatus(status)
-                        if isinstance(status, str) and status in AiChatToolStatus
-                        else AiChatToolStatus.pending
-                    ),
-                )
-            )
-        return calls
-
 
 @dataclass
 class AgentSession:
