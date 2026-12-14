@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 from mealie.core.config import get_app_settings
 from mealie.db.models._model_base import SqlAlchemyBase
@@ -44,5 +45,14 @@ def test_mcp_timestamps_survive_backup_conversion():
         converted = exporter.convert_types({"used_at": "2026-11-11T12:30:00", "revoked_at": "2026-11-11T13:00:00"})
         assert converted["used_at"].isoformat() == "2026-11-11T12:30:00"
         assert converted["revoked_at"].isoformat() == "2026-11-11T13:00:00"
+    finally:
+        exporter.engine.dispose()
+
+
+def test_freezer_dates_survive_backup_conversion():
+    exporter = AlchemyExporter(get_app_settings().DB_URL)
+    try:
+        converted = exporter.convert_types({"frozen_on": "2026-12-03", "planned_date": "2026-12-12"})
+        assert converted == {"frozen_on": date(2026, 12, 3), "planned_date": date(2026, 12, 12)}
     finally:
         exporter.engine.dispose()
