@@ -448,7 +448,7 @@ export interface RecipeIngredientSubstitutionCreate {
   alternativeUnitId?: string | null;
 }
 export interface RecipeLastMade {
-  timestamp: string;
+  timestamp: string | null;
 }
 export interface RecipeOut {
   id: string;

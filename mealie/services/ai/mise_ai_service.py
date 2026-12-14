@@ -20,6 +20,7 @@ from mealie.schema.ai.mise_ai import (
     SmartFillSuggestion,
     StepIngredientLinkPreview,
 )
+from mealie.schema.group.ai_providers import AIProviderOut
 from mealie.schema.recipe.recipe import RecipeOut
 from mealie.services._base_service import BaseService
 from mealie.services.recipe.recipe_data_service import RecipeDataService
@@ -250,9 +251,15 @@ class MiseAiService(BaseService):
 
         return SmartFillOut(detected_leftovers=detected_leftovers, suggestions=suggestions)
 
-    async def generate_recipe_image(self, recipe: RecipeOut, style: str = "editorial") -> RecipeGenerateImageOut:
+    def _group_providers(self) -> list[AIProviderOut]:
+        """The group's AI providers with their credentials. The group settings only list names and IDs."""
         group = self.repos.groups.get_one(self.group_id)
-        providers = (group.ai_provider_settings.providers if group and group.ai_provider_settings else []) or []
+        summaries = group.ai_provider_settings.providers if group and group.ai_provider_settings else []
+        providers = (self.repos.group_ai_providers.get_one(summary.id) for summary in summaries)
+        return [provider for provider in providers if provider is not None]
+
+    async def generate_recipe_image(self, recipe: RecipeOut, style: str = "editorial") -> RecipeGenerateImageOut:
+        providers = self._group_providers()
         openai_provider = next((p for p in providers if p.api_key), None)
         if not openai_provider or not openai_provider.api_key:
             raise ValueError("No AI provider API key is configured in Group Settings.")
@@ -294,13 +301,12 @@ class MiseAiService(BaseService):
 
     async def _call_byok_llm(self, system_prompt: str, user_prompt: str) -> str | None:
         """Calls the group's configured OpenAI-compatible BYOK AIProvider if available."""
-        group = self.repos.groups.get_one(self.group_id)
-        providers = (group.ai_provider_settings.providers if group and group.ai_provider_settings else []) or []
+        providers = self._group_providers()
         provider = next((p for p in providers if p.api_key or p.base_url), None)
         if not provider:
             return None
         base_url = (provider.base_url or "https://api.openai.com/v1").rstrip("/")
-        model = getattr(provider, "model", None) or "gpt-4o-mini"
+        model = provider.model or "gpt-4o-mini"
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if provider.api_key:
             headers["Authorization"] = f"Bearer {provider.api_key}"

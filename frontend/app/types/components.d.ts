@@ -19,6 +19,7 @@ import type BaseKeyValueEditor from "@/components/global/BaseKeyValueEditor.vue"
 import type BaseMenu from "@/components/global/BaseMenu.vue";
 import type BaseOverflowButton from "@/components/global/BaseOverflowButton.vue";
 import type BasePageTitle from "@/components/global/BasePageTitle.vue";
+import type BaseRecipePlaceholder from "@/components/global/BaseRecipePlaceholder.vue";
 import type ButtonLink from "@/components/global/ButtonLink.vue";
 import type ContextMenu from "@/components/global/ContextMenu.vue";
 import type CrudTable from "@/components/global/CrudTable.vue";
@@ -63,6 +64,7 @@ declare module "vue" {
     BaseMenu: typeof BaseMenu;
     BaseOverflowButton: typeof BaseOverflowButton;
     BasePageTitle: typeof BasePageTitle;
+    BaseRecipePlaceholder: typeof BaseRecipePlaceholder;
     ButtonLink: typeof ButtonLink;
     ContextMenu: typeof ContextMenu;
     CrudTable: typeof CrudTable;

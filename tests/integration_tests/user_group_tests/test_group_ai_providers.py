@@ -1033,3 +1033,20 @@ def test_prompts_are_scoped_to_group(api_client: TestClient, unique_user_fn_scop
 
     assert g2_user.repos.group_ai_prompt_overrides.get_all() == []
     assert OpenAIService(g2_user.repos).get_prompt(USER_PROMPT) == OpenAIService.get_default_prompt(USER_PROMPT)
+
+
+def test_mise_ai_service_reads_provider_credentials(unique_user: TestUser):
+    from mealie.services.ai.mise_ai_service import MiseAiService
+
+    provider = unique_user.repos.group_ai_providers.create(
+        AIProviderCreate(
+            name=random_string(), model="gpt-4o-mini", api_key="mise-key", base_url="https://ai.example.com/v1"
+        )
+    )
+    try:
+        service = MiseAiService(unique_user.group_id, unique_user.household_id, unique_user.user_id, unique_user.repos)
+        found = next(item for item in service._group_providers() if item.id == provider.id)
+        assert found.api_key == "mise-key"
+        assert found.base_url == "https://ai.example.com/v1"
+    finally:
+        unique_user.repos.group_ai_providers.delete(provider.id)
