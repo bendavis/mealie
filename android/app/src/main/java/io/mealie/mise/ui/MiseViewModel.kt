@@ -1,6 +1,7 @@
 package io.mealie.mise.ui
 
 import android.app.Application
+import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.mealie.mise.data.MiseRepository
@@ -17,18 +18,23 @@ import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.data.local.CachedShoppingItemEntity
 import io.mealie.mise.data.local.CachedShoppingListEntity
 import io.mealie.mise.ui.theme.MiseAccent
+import io.mealie.mise.widget.ShoppingListWidget
+import io.mealie.mise.widget.TonightDinnerWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 data class ChatMsg(val isUser: Boolean, val text: String)
 
@@ -83,6 +89,9 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
     val activeRecipe = MutableStateFlow<CachedRecipeEntity?>(null)
     val loadingDetail = MutableStateFlow(false)
 
+    /** Why the open recipe's full detail could not be downloaded, or null. */
+    val detailError = MutableStateFlow<String?>(null)
+
     val timelineStats = MutableStateFlow<TimelineStatsDto?>(null)
     val timelineEvents = MutableStateFlow<List<TimelineEventDto>>(emptyList())
     val allFoods = MutableStateFlow<List<FoodItemDto>>(emptyList())
@@ -96,6 +105,18 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
     private var lastDetailPrefetchMs = 0L
 
     init {
+        // Keep the home-screen widgets in step with the app instead of waiting for the periodic worker.
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            repo.observeShoppingItems().drop(1).debounce(1_000).collect {
+                runCatching { ShoppingListWidget().updateAll(app) }
+            }
+        }
+        viewModelScope.launch {
+            repo.observeMealPlans().drop(1).debounce(1_000).collect {
+                runCatching { TonightDinnerWidget().updateAll(app) }
+            }
+        }
         if (repo.hasCredentials()) {
             // Cold start: sync unless a sync finished moments ago (e.g. process recreated); the sync itself is an
             // incremental delta, so this is one small page of recipes rather than the whole library.
@@ -204,7 +225,11 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
             lastAutoSyncMs = System.currentTimeMillis()
             repo.syncAll()
                 .onSuccess { statusMessage.value = it }
-                .onFailure { statusMessage.value = "Offline — using cached data" }
+                .onFailure {
+                    // Only a network failure means "offline"; a rejected login, server error or unreadable reply
+                    // needs the user to act, so say what it was.
+                    statusMessage.value = if (it is IOException) "Offline — using cached data" else "Sync failed: ${repo.describeLoadError(it)}"
+                }
             repo.fetchTimelineStats().onSuccess { timelineStats.value = it }
             syncing.value = false
         }
@@ -240,16 +265,30 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openRecipe(slug: String) {
-        viewModelScope.launch {
+    private var openRecipeJob: Job? = null
+
+    fun openRecipe(slug: String, forceRefresh: Boolean = false) {
+        openRecipeJob?.cancel()
+        openRecipeJob = viewModelScope.launch {
             loadingDetail.value = true
-            activeRecipe.value = repo.loadRecipeDetail(slug)
+            detailError.value = null
+            val load = repo.loadRecipeDetail(slug, forceRefresh)
+            activeRecipe.value = load.recipe
+            detailError.value = load.error
             loadingDetail.value = false
         }
     }
 
+    fun retryRecipeDetail() {
+        activeRecipe.value?.slug?.let { openRecipe(it, forceRefresh = true) }
+    }
+
     fun closeRecipe() {
+        // Cancel an in-flight load so a recipe closed while loading doesn't reopen when the load finishes.
+        openRecipeJob?.cancel()
+        loadingDetail.value = false
         activeRecipe.value = null
+        detailError.value = null
     }
 
     fun prefetchRecipeDetail(slug: String) {
@@ -337,13 +376,14 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.syncMealPlanRange(start, end) }
     }
 
-    fun markMealPlanCooked(id: Int, rating: Int? = null, note: String? = null) {
+    fun markMealPlanCooked(id: Int, recipeSlug: String?, rating: Int? = null, note: String? = null) {
         viewModelScope.launch {
-            repo.markMealPlanCooked(id, rating, note)
-                .onSuccess {
-                    statusMessage.value = "Marked cooked & logged to Timeline!"
+            repo.markMealPlanCooked(id, recipeSlug, rating, note)
+                .onSuccess { logged ->
+                    statusMessage.value = if (logged) "Marked cooked and added your note to the Timeline" else "Marked cooked"
                     repo.fetchTimelineStats().onSuccess { timelineStats.value = it }
                 }
+                .onFailure { statusMessage.value = "Could not mark cooked: ${it.message}" }
         }
     }
 

@@ -2,6 +2,7 @@ package io.mealie.mise.ui.screens
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +44,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -55,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +81,8 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val LEADING_AMOUNT_RE = Regex("^\\s*(?:\\d+(?:[.,/]\\d+)?|[¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|[⁰¹²³⁴⁵⁶⁷⁸⁹]+\\s*[/⁄]\\s*[₀₁₂₃₄₅₆₇₈₉]+)")
-private val STEP_TIME_RE = Regex("(\\d+)\\s*(?:to|-|–)?\\s*(\\d+)?\\s*(min(?:ute)?s?|hr(?:s)?|hour(?:s)?)", RegexOption.IGNORE_CASE)
+// \\b after the unit so "2 minced garlic" or "3 mins" inside a word is not read as a timer.
+private val STEP_TIME_RE = Regex("\\b(\\d+)\\s*(?:to|-|–)?\\s*(\\d+)?\\s*(min(?:ute)?s?|hrs?|hours?)\\b", RegexOption.IGNORE_CASE)
 
 private fun formatFraction(value: Double): String {
     val whole = floor(value).toInt()
@@ -120,14 +126,23 @@ fun RecipeDetailScreen(
     onBack: () -> Unit,
 ) {
     val shoppingLists by viewModel.shoppingLists.collectAsState()
+    val detailError by viewModel.detailError.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
+    val snackbarHost = remember { SnackbarHostState() }
+    // Messages from actions on this screen ("Could not add to plan", "Parse failed"...) otherwise only show on the
+    // tab screens. Skip whatever message was already showing when the recipe opened.
+    val messageAtOpen = remember(recipe?.id) { statusMessage }
+    LaunchedEffect(statusMessage) {
+        if (statusMessage.isNotBlank() && statusMessage != messageAtOpen) snackbarHost.showSnackbar(statusMessage)
+    }
     val baseServings = remember(recipe?.recipeServings) {
         (recipe?.recipeServings ?: 4.0).roundToInt().coerceAtLeast(1)
     }
-    var targetServings by remember(recipe?.id) { mutableIntStateOf(baseServings) }
+    var targetServings by rememberSaveable(recipe?.id) { mutableIntStateOf(baseServings) }
     val scale = targetServings.toDouble() / baseServings.toDouble()
 
-    var cookMode by remember { mutableStateOf(false) }
-    var activeCookStep by remember(recipe?.id) { mutableIntStateOf(0) }
+    var cookMode by rememberSaveable { mutableStateOf(false) }
+    var activeCookStep by rememberSaveable(recipe?.id) { mutableIntStateOf(0) }
     val checkedIngredients = remember(recipe?.id) { mutableStateMapOf<Int, Boolean>() }
 
     // Foreground-service backed Cook Mode timer (rings even when screen locks!)
@@ -137,6 +152,9 @@ fun RecipeDetailScreen(
     var showAddToPlanDialog by remember { mutableStateOf(false) }
     var selectedPlanDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var selectedMealType by remember { mutableStateOf("dinner") }
+
+    // System Back leaves Cook Mode first, then closes the recipe, instead of closing the app.
+    BackHandler { if (cookMode) cookMode = false else onBack() }
 
     // Keep screen awake in Cook Mode
     val context = LocalContext.current
@@ -231,6 +249,7 @@ fun RecipeDetailScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHost) },
         topBar = {
             TopAppBar(
                 title = {
@@ -466,6 +485,33 @@ fun RecipeDetailScreen(
                 }
             }
 
+            // The full recipe never downloaded: say why instead of showing empty ingredient/step lists.
+            if (!recipe.detailSynced) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Ingredients and steps haven't downloaded",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                detailError ?: "This recipe is only partly saved on this device.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Button(onClick = { viewModel.retryRecipeDetail() }, enabled = !loading) {
+                                Text(if (loading) "Retrying..." else "Retry")
+                            }
+                        }
+                    }
+                }
+            }
+
             // Action Bar: Add to List / Add to Plan / Start Cook Mode
             item {
                 Row(
@@ -519,6 +565,14 @@ fun RecipeDetailScreen(
                 )
             }
             itemsIndexed(ingredients) { idx, ing ->
+                if (!ing.title.isNullOrBlank()) {
+                    Text(
+                        text = ing.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = if (idx == 0) 0.dp else 8.dp),
+                    )
+                }
                 val checked = checkedIngredients[idx] == true
                 val unscaled = isUnscaled(ing, scale)
                 val qty = ing.quantity?.takeIf { it > 0.0 }?.let { it * scale }

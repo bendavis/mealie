@@ -1,5 +1,6 @@
 package io.mealie.mise.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -67,9 +69,9 @@ fun MiseApp(
     viewModel: MiseViewModel,
     sharedImportUrl: String? = null,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var listsStoreFilter by remember { mutableStateOf<String?>(null) }
-    var moreSection by remember { mutableStateOf(MoreSection.Pantry) }
+    var moreSection by rememberSaveable { mutableStateOf(MoreSection.Pantry) }
     var importBanner by remember(sharedImportUrl) { mutableStateOf(sharedImportUrl) }
 
     val statusMsg by viewModel.statusMessage.collectAsState()
@@ -86,6 +88,16 @@ fun MiseApp(
         // On folded phone (or when opening a recipe from Home/Plan/Timeline), show full-screen Recipe Detail.
         // On unfolded Z Fold while on the Recipes tab, show true Master-Detail split pane below!
         val showFullScreenDetail = (activeRecipe != null || loadingDetail) && !(isExpanded && tabs[selectedTab] == MiseTab.Recipes)
+
+        // Leaving the Recipes tab on the unfolded layout closes the split-pane recipe; otherwise the next tab
+        // would be covered by that recipe in full screen.
+        val selectTab: (Int) -> Unit = { idx ->
+            if (isExpanded && tabs[selectedTab] == MiseTab.Recipes && idx != selectedTab) viewModel.closeRecipe()
+            selectedTab = idx
+        }
+
+        // System Back on a tab other than Home returns to Home instead of closing the app.
+        BackHandler(enabled = !showFullScreenDetail && selectedTab != 0) { selectedTab = 0 }
         if (showFullScreenDetail) {
             RecipeDetailScreen(
                 recipe = activeRecipe,
@@ -129,7 +141,7 @@ fun MiseApp(
                         tabs.forEachIndexed { idx, tab ->
                             NavigationBarItem(
                                 selected = selectedTab == idx,
-                                onClick = { selectedTab = idx },
+                                onClick = { selectTab(idx) },
                                 icon = { TabIcon(tab) },
                                 label = { Text(tab.label) },
                             )
@@ -149,7 +161,7 @@ fun MiseApp(
                         tabs.forEachIndexed { idx, tab ->
                             NavigationRailItem(
                                 selected = selectedTab == idx,
-                                onClick = { selectedTab = idx },
+                                onClick = { selectTab(idx) },
                                 icon = { TabIcon(tab) },
                                 label = { Text(tab.label) },
                             )

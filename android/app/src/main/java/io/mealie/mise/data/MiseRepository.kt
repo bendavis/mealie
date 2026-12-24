@@ -1,10 +1,14 @@
 package io.mealie.mise.data
 
 import android.content.Context
+import android.os.Build
+import android.util.Log
+import androidx.room.withTransaction
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import io.mealie.mise.data.api.AddRecipeToListItemDto
 import io.mealie.mise.data.api.AiChatContextDto
 import io.mealie.mise.data.api.AiChatRequestDto
+import io.mealie.mise.data.api.ApiTokenCreateDto
 import io.mealie.mise.data.api.FoodItemDto
 import io.mealie.mise.data.api.ImportUrlRequestDto
 import io.mealie.mise.data.api.MarkCookedDto
@@ -12,27 +16,26 @@ import io.mealie.mise.data.api.MealPlanCreateDto
 import io.mealie.mise.data.api.MealPlanEntryDto
 import io.mealie.mise.data.api.MealieApiService
 import io.mealie.mise.data.api.NutritionDto
-import io.mealie.mise.data.api.PantryStatusUpdateDto
 import io.mealie.mise.data.api.PantryFoodCreateDto
 import io.mealie.mise.data.api.PantryProductDto
+import io.mealie.mise.data.api.PantryStatusUpdateDto
 import io.mealie.mise.data.api.ParseIngredientsRequestDto
 import io.mealie.mise.data.api.PatchIngredientsDto
+import io.mealie.mise.data.api.RecipeDetailDto
 import io.mealie.mise.data.api.RecipeIngredientDto
 import io.mealie.mise.data.api.RecipeInstructionDto
+import io.mealie.mise.data.api.RecipeSummaryDto
 import io.mealie.mise.data.api.ShoppingItemCreateDto
-import io.mealie.mise.data.api.ShoppingItemUpdateDto
 import io.mealie.mise.data.api.SmartFillOutDto
 import io.mealie.mise.data.api.TimelineEventDto
 import io.mealie.mise.data.api.TimelineStatsDto
+import io.mealie.mise.data.api.UserRatingUpdateDto
 import io.mealie.mise.data.local.CachedMealPlanEntity
 import io.mealie.mise.data.local.CachedPantryEntity
 import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.data.local.CachedShoppingItemEntity
 import io.mealie.mise.data.local.CachedShoppingListEntity
 import io.mealie.mise.data.local.MiseDatabase
-import androidx.room.withTransaction
-import io.mealie.mise.data.api.RecipeDetailDto
-import io.mealie.mise.data.api.RecipeSummaryDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -43,14 +46,19 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import retrofit2.HttpException
 import retrofit2.Retrofit
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -61,6 +69,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Outcome of one recipe sync pass. */
+/** A recipe row from [MiseRepository.loadRecipeDetail], plus why its full detail could not be downloaded. */
+data class RecipeDetailLoad(val recipe: CachedRecipeEntity?, val error: String?)
+
 data class RecipeSyncResult(val changed: Int, val incremental: Boolean, val removed: Int)
 
 class MiseRepository(context: Context) {
@@ -68,10 +79,20 @@ class MiseRepository(context: Context) {
     private val db = MiseDatabase.get(context)
 
     private val dao = db.miseDao()
-    val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    // encodeDefaults: without it a value equal to the Kotlin default (entryType = "dinner", quantity = 1.0) is left
+    // out of request bodies and the server applies its own default instead (a "dinner" plan saved as breakfast).
+    // explicitNulls = false keeps null optionals out of bodies, since some server fields reject an explicit null.
+    @OptIn(ExperimentalSerializationApi::class)
+    val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+        explicitNulls = false
+        coerceInputValues = true
+    }
 
     fun getServerUrl(): String =
-        prefs.getString("server_url", "https://mealie.davis.ninja") ?: "https://mealie.davis.ninja"
+        prefs.getString("server_url", "") ?: ""
 
     fun getApiToken(): String = prefs.getString("api_token", "") ?: ""
 
@@ -128,7 +149,11 @@ class MiseRepository(context: Context) {
                         addHeader("Authorization", "Bearer $token")
                     }
                 }.build()
-                chain.proceed(req)
+                // Ask AI (agent turns run up to 240 s), URL import and the AI ingredient parser outlast the 30 s
+                // default; everything else keeps the short timeout so an unreachable server is noticed quickly.
+                val path = req.url.encodedPath
+                val slow = LONG_RUNNING_PATHS.any { path.startsWith(it) }
+                (if (slow) chain.withReadTimeout(LONG_READ_TIMEOUT_S, TimeUnit.SECONDS) else chain).proceed(req)
             }
             .build()
 
@@ -146,9 +171,17 @@ class MiseRepository(context: Context) {
             runCatching {
                 val cleanUrl = url.trim().trimEnd('/')
                 val api = createApi(urlOverride = cleanUrl, tokenOverride = "")
-                val res = api.login(username.trim(), password)
-                saveCredentials(cleanUrl, res.access_token)
-                res.access_token
+                val session = api.login(username.trim(), password).access_token
+                // The login token expires after the server's TOKEN_TIME (48h by default), after which every
+                // request fails with 401. Trade it for a long-lived API token so the app stays signed in.
+                val token = runCatching {
+                    createApi(urlOverride = cleanUrl, tokenOverride = session)
+                        .createApiToken(ApiTokenCreateDto("Mise Android (${Build.MODEL})"))
+                        .token
+                }.onFailure { Log.w(TAG, "Could not create a long-lived API token; using the login token", it) }
+                    .getOrDefault(session)
+                saveCredentials(cleanUrl, token)
+                token
             }
         }
 
@@ -214,15 +247,7 @@ class MiseRepository(context: Context) {
                     )
                     dao.deleteShoppingItemLocal(item.id)
                 } else {
-                    api.updateShoppingItem(
-                        item.id,
-                        ShoppingItemUpdateDto(
-                            id = item.id,
-                            shoppingListId = item.shoppingListId,
-                            checked = item.checked,
-                            note = item.display,
-                        ),
-                    )
+                    updateShoppingItemFields(api, item.id, item.shoppingListId, item.checked)
                     dao.markShoppingItemSynced(item.id)
                 }
                 flushed++
@@ -401,7 +426,7 @@ class MiseRepository(context: Context) {
     private suspend fun syncShopping(api: MealieApiService) {
         val lists = runCatching { api.getShoppingLists().items }.getOrDefault(emptyList())
         val listNames = lists.associate { it.id to (it.name ?: "List") }
-        val items = api.getShoppingItems(perPage = 500).items
+        val items = api.getShoppingItems().items
         db.withTransaction {
             if (lists.isNotEmpty()) {
                 dao.clearShoppingLists()
@@ -448,7 +473,7 @@ class MiseRepository(context: Context) {
         pantryMutex.withLock {
             runCatching {
                 val statuses = api.getPantryStatuses().statuses
-                val foods = if (statuses.isEmpty()) emptyMap() else api.getFoods(perPage = 500).items.associateBy { it.id }
+                val foods = if (statuses.isEmpty()) emptyMap() else api.getFoods().items.associateBy { it.id }
                 val items = statuses.map { (foodId, status) ->
                     val food = foods[foodId] ?: api.getFood(foodId)
                     CachedPantryEntity(foodId = foodId, name = food.name, status = status)
@@ -489,11 +514,15 @@ class MiseRepository(context: Context) {
         )
     }
 
-    suspend fun loadRecipeDetail(slug: String, forceRefresh: Boolean = false): CachedRecipeEntity? =
+    /**
+     * Returns the cached row when its detail is already downloaded, otherwise fetches it. A failed fetch keeps the
+     * cached row (possibly summary-only) and reports why in [RecipeDetailLoad.error], so the screen can say so.
+     */
+    suspend fun loadRecipeDetail(slug: String, forceRefresh: Boolean = false): RecipeDetailLoad =
         withContext(Dispatchers.IO) {
             val cached = dao.getRecipeBySlug(slug)
             if (!forceRefresh && cached != null && cached.detailSynced) {
-                return@withContext cached
+                return@withContext RecipeDetailLoad(cached, null)
             }
             runCatching {
                 val detail = createApi().getRecipeDetail(slug)
@@ -502,8 +531,25 @@ class MiseRepository(context: Context) {
                     val current = dao.getRecipeBySlug(slug) ?: cached
                     detailToEntity(detail, current).also { dao.upsertRecipe(it) }
                 }
-            }.getOrElse { cached }
+            }.fold(
+                onSuccess = { RecipeDetailLoad(it, null) },
+                onFailure = {
+                    Log.w(TAG, "Recipe detail download failed for $slug", it)
+                    RecipeDetailLoad(cached, describeLoadError(it))
+                },
+            )
         }
+
+    fun describeLoadError(e: Throwable): String = when (e) {
+        is HttpException -> when (e.code()) {
+            401, 403 -> "The server rejected the saved login (HTTP ${e.code()}). Sign in again in Settings."
+            404 -> "The server has no recipe at this address (HTTP 404). Pull to sync, then reopen it."
+            else -> "The server returned HTTP ${e.code()}."
+        }
+        is SerializationException -> "The app could not read the server's reply: ${e.message}"
+        is IOException -> "Could not reach the server: ${e.message ?: e.javaClass.simpleName}"
+        else -> e.message ?: e.javaClass.simpleName
+    }
 
     /**
      * Caches full details for recipes that don't have them yet: 4 requests in flight at a time, written back
@@ -676,10 +722,18 @@ class MiseRepository(context: Context) {
         createApi().deleteMealPlan(id)
     }
 
-    suspend fun markMealPlanCooked(id: Int, rating: Int? = null, note: String? = null): Result<Unit> = ioCatching {
-        dao.setMealPlanCookedLocal(id, true)
-        createApi().markMealPlanCooked(id, MarkCookedDto(cooked = true, createTimelineEvent = true, note = note, rating = rating))
-    }
+    /** Returns true when a timeline entry was written (the server only logs one for a non-blank note). */
+    suspend fun markMealPlanCooked(id: Int, recipeSlug: String?, rating: Int? = null, note: String? = null): Result<Boolean> =
+        ioCatching {
+            val api = createApi()
+            api.markMealPlanCooked(id, MarkCookedDto(cooked = true, note = note?.trim().orEmpty()))
+            dao.setMealPlanCookedLocal(id, true)
+            // The cooked endpoint ignores ratings, so save the stars as the user's rating of the recipe.
+            if (rating != null && rating > 0 && !recipeSlug.isNullOrBlank()) {
+                api.setRecipeRating(api.getSelf().id, recipeSlug, UserRatingUpdateDto(rating.toDouble()))
+            }
+            !note.isNullOrBlank()
+        }
 
     suspend fun smartFillMealPlan(): Result<SmartFillOutDto> = ioCatching {
         createApi().smartFillMealPlan()
@@ -699,7 +753,8 @@ class MiseRepository(context: Context) {
         )
         runCatching {
             createApi().createShoppingItem(
-                ShoppingItemCreateDto(shoppingListId = listId, note = note.trim(), foodId = foodId),
+                // With a food the server already shows its name; repeating it as the note displays "basil basil".
+                ShoppingItemCreateDto(shoppingListId = listId, note = if (foodId != null) "" else note.trim(), foodId = foodId),
             )
             dao.deleteShoppingItemLocal(tempId)
             refreshShopping()
@@ -712,19 +767,21 @@ class MiseRepository(context: Context) {
         Unit
     }
 
+    /**
+     * Changes an item's list and checked state. The server resets every field a PUT leaves out (food, unit,
+     * label, quantity, position), so read the full item and send it back with only these two fields changed.
+     */
+    private suspend fun updateShoppingItemFields(api: MealieApiService, id: String, listId: String, checked: Boolean) {
+        val raw = api.getShoppingItemRaw(id)
+        val body = JsonObject(raw + mapOf("shoppingListId" to JsonPrimitive(listId), "checked" to JsonPrimitive(checked)))
+        api.updateShoppingItemRaw(id, body)
+    }
+
     suspend fun toggleShoppingItemOffline(item: CachedShoppingItemEntity, checked: Boolean) = withContext(Dispatchers.IO) {
         dao.toggleShoppingItemOffline(item.id, checked)
         if (!item.id.startsWith("local-")) {
             runCatching {
-                createApi().updateShoppingItem(
-                    item.id,
-                    ShoppingItemUpdateDto(
-                        id = item.id,
-                        shoppingListId = item.shoppingListId,
-                        checked = checked,
-                        note = item.display,
-                    ),
-                )
+                updateShoppingItemFields(createApi(), item.id, item.shoppingListId, checked)
                 dao.markShoppingItemSynced(item.id)
             }
         }
@@ -734,15 +791,7 @@ class MiseRepository(context: Context) {
         dao.moveShoppingItemOffline(item.id, targetListId, targetStoreName)
         if (!item.id.startsWith("local-")) {
             runCatching {
-                createApi().updateShoppingItem(
-                    item.id,
-                    ShoppingItemUpdateDto(
-                        id = item.id,
-                        shoppingListId = targetListId,
-                        checked = item.checked,
-                        note = item.display,
-                    ),
-                )
+                updateShoppingItemFields(createApi(), item.id, targetListId, item.checked)
                 dao.markShoppingItemSynced(item.id)
             }
         }
@@ -767,7 +816,7 @@ class MiseRepository(context: Context) {
     }
 
     suspend fun fetchAllFoods(): Result<List<FoodItemDto>> = ioCatching {
-        createApi().getFoods(perPage = 500).items
+        createApi().getFoods().items
     }
 
     suspend fun lookupPantryBarcode(barcode: String): Result<PantryProductDto> = ioCatching {
@@ -807,6 +856,9 @@ class MiseRepository(context: Context) {
         withContext(Dispatchers.IO) { runCatching { block() } }
 
     companion object {
+        private const val TAG = "MiseRepository"
+        private const val LONG_READ_TIMEOUT_S = 300
+        private val LONG_RUNNING_PATHS = listOf("/api/ai/", "/api/recipes/create/", "/api/parser/")
         private val pantryMutex = Mutex()
         private const val KEY_LAST_RECIPE_SYNC = "last_recipe_sync_iso"
         private const val KEY_LAST_SYNC_MS = "last_sync_completed_ms"

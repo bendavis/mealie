@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.8.4")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // The code scanner pulls in Fragment 1.0; the ActivityResult permission request in MainActivity needs 1.3+.
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
 
     // Networking & Serialization
     implementation("com.squareup.retrofit2:retrofit:2.11.0")

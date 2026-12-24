@@ -364,7 +364,7 @@ fun PlanScreen(
             meal = meal,
             onDismiss = { checkInMeal = null },
             onSave = { rating, note ->
-                viewModel.markMealPlanCooked(meal.id, rating, note)
+                viewModel.markMealPlanCooked(meal.id, meal.recipeSlug, rating, note)
                 checkInMeal = null
             },
         )
@@ -1719,7 +1719,8 @@ private fun CookedCheckInDialog(
     onDismiss: () -> Unit,
     onSave: (Int, String?) -> Unit,
 ) {
-    var rating by remember(meal.id) { mutableIntStateOf(5) }
+    // 0 = no rating picked; only a star the user taps is saved, so a check-in never overwrites a rating.
+    var rating by remember(meal.id) { mutableIntStateOf(0) }
     var note by remember(meal.id) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1730,7 +1731,7 @@ private fun CookedCheckInDialog(
                     (1..5).forEach { star ->
                         FilterChip(
                             selected = rating == star,
-                            onClick = { rating = star },
+                            onClick = { rating = if (rating == star) 0 else star },
                             label = { Text("★ $star") },
                         )
                     }

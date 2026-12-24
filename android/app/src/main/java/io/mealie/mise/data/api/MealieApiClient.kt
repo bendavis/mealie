@@ -1,5 +1,6 @@
 package io.mealie.mise.data.api
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
@@ -140,15 +141,6 @@ data class ShoppingItemCreateDto(
 )
 
 @Serializable
-data class ShoppingItemUpdateDto(
-    val id: String,
-    val shoppingListId: String,
-    val checked: Boolean,
-    val note: String? = null,
-    val quantity: Double? = 1.0,
-)
-
-@Serializable
 data class AddRecipeToListItemDto(
     val recipeId: String,
     val recipeIncrementQuantity: Double = 1.0,
@@ -216,13 +208,18 @@ data class PantryProductDto(
 @Serializable
 data class PantryFoodCreateDto(val name: String)
 
+/** The server logs a timeline event only when [note] is non-blank; it takes no rating (see [UserRatingUpdateDto]). */
 @Serializable
 data class MarkCookedDto(
     val cooked: Boolean = true,
-    val createTimelineEvent: Boolean = true,
-    val note: String? = null,
-    val rating: Int? = null,
+    val note: String = "",
 )
+
+@Serializable
+data class SelfUserDto(val id: String)
+
+@Serializable
+data class UserRatingUpdateDto(val rating: Double)
 
 @Serializable
 data class TimelineEventDto(
@@ -259,26 +256,33 @@ data class TimelineOverdueDto(
 @Serializable
 data class TimelineStatsDto(
     val mealsCookedYtd: Int = 0,
-    val totalRecipes: Int = 0,
-    val distinctRecipesCooked: Int = 0,
+    @SerialName("totalLibraryRecipes") val totalRecipes: Int = 0,
+    @SerialName("uniqueRecipesCooked") val distinctRecipesCooked: Int = 0,
     val libraryCoveragePct: Double = 0.0,
     val varietyScorePct: Double = 0.0,
     val avgCostPerServingUsd: Double = 0.0,
-    val avgCalories: Int = 0,
-    val avgProteinG: Int = 0,
-    val hallOfFame: List<TimelineHallOfFameDto> = emptyList(),
-    val overdueFavorites: List<TimelineOverdueDto> = emptyList(),
+    @SerialName("avgCaloriesPerServing") val avgCalories: Double = 0.0,
+    val avgProteinG: Double = 0.0,
+    @SerialName("topRecipes") val hallOfFame: List<TimelineHallOfFameDto> = emptyList(),
+    @SerialName("overdueRecipes") val overdueFavorites: List<TimelineOverdueDto> = emptyList(),
 )
 
 @Serializable
 data class SmartFillSuggestionDto(
-    val date: String,
+    @SerialName("targetDate") val date: String,
     val recipeId: String,
     val recipeSlug: String,
     val recipeName: String,
-    val sharedIngredients: List<String> = emptyList(),
-    val reason: String = "",
-)
+    @SerialName("reusedIngredients") val sharedIngredients: List<String> = emptyList(),
+    val estimatedSavingsUsd: Double = 0.0,
+) {
+    /** One-line "why", built from what the server sends (it has no free-text reason). */
+    val reason: String
+        get() = listOfNotNull(
+            sharedIngredients.takeIf { it.isNotEmpty() }?.let { "Uses up ${it.joinToString(", ")}" },
+            estimatedSavingsUsd.takeIf { it >= 0.01 }?.let { "saves ~$" + String.format("%.2f", it) },
+        ).joinToString(" · ")
+}
 
 @Serializable
 data class SmartFillOutDto(
@@ -306,6 +310,12 @@ data class PatchIngredientsDto(
 data class TokenResponseDto(val access_token: String)
 
 @Serializable
+data class ApiTokenCreateDto(val name: String)
+
+@Serializable
+data class ApiTokenCreatedDto(val token: String)
+
+@Serializable
 data class AiChatContextDto(
     val view: String = "home",
     val recipeSlug: String? = null,
@@ -330,6 +340,10 @@ interface MealieApiService {
         @Field("username") username: String,
         @Field("password") password: String,
     ): TokenResponseDto
+
+    /** Mints a long-lived API token for the signed-in user; the login token above expires after TOKEN_TIME. */
+    @POST("/api/users/api-tokens")
+    suspend fun createApiToken(@Body body: ApiTokenCreateDto): ApiTokenCreatedDto
 
     @GET("/api/recipes")
     suspend fun getRecipes(
@@ -380,7 +394,7 @@ interface MealieApiService {
     )
 
     @GET("/api/foods")
-    suspend fun getFoods(@Query("perPage") perPage: Int = 500): FoodPageDto
+    suspend fun getFoods(@Query("perPage") perPage: Int = -1): FoodPageDto
 
     @GET("/api/foods/{id}")
     suspend fun getFood(@Path("id") id: String): FoodItemDto
@@ -389,15 +403,20 @@ interface MealieApiService {
     suspend fun getShoppingLists(@Query("perPage") perPage: Int = 50): ShoppingListPageDto
 
     @GET("/api/households/shopping/items")
-    suspend fun getShoppingItems(@Query("perPage") perPage: Int = 500): ShoppingItemPageDto
+    suspend fun getShoppingItems(@Query("perPage") perPage: Int = -1): ShoppingItemPageDto
 
     @POST("/api/households/shopping/items")
     suspend fun createShoppingItem(@Body body: ShoppingItemCreateDto)
 
+    /** Raw item (food, unit, label, position, recipe references...) so a PUT can round-trip it unchanged. */
+    @GET("/api/households/shopping/items/{itemId}")
+    suspend fun getShoppingItemRaw(@Path("itemId") itemId: String): JsonObject
+
+    /** The server resets any field a PUT leaves out, so send the full round-tripped item. */
     @PUT("/api/households/shopping/items/{itemId}")
-    suspend fun updateShoppingItem(
+    suspend fun updateShoppingItemRaw(
         @Path("itemId") itemId: String,
-        @Body body: ShoppingItemUpdateDto,
+        @Body body: JsonObject,
     )
 
     @DELETE("/api/households/shopping/items/{itemId}")
@@ -432,6 +451,16 @@ interface MealieApiService {
         @Path("itemId") itemId: Int,
         @Body body: JsonObject,
     ): MealPlanEntryDto
+
+    @GET("/api/users/self")
+    suspend fun getSelf(): SelfUserDto
+
+    @POST("/api/users/{userId}/ratings/{slug}")
+    suspend fun setRecipeRating(
+        @Path("userId") userId: String,
+        @Path("slug") slug: String,
+        @Body body: UserRatingUpdateDto,
+    )
 
     @POST("/api/households/mealplans/{itemId}/cooked")
     suspend fun markMealPlanCooked(
