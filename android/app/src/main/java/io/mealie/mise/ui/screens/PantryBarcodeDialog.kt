@@ -60,8 +60,15 @@ internal fun PantryBarcodeDialog(
                 viewModel.lookupPantryBarcode(code)
                     .onSuccess { product = it }
                     .onFailure {
-                        error = when ((it as? HttpException)?.code()) {
+                        val http = it as? HttpException
+                        // Retrofit buffers error bodies, so reading it here does no network I/O.
+                        val detail = http?.response()?.errorBody()?.string().orEmpty()
+                        // A server older than the barcode feature has no such route and answers a bare "Not Found".
+                        val routeMissing = http?.code() == 404 && "product" !in detail.lowercase()
+                        error = when (if (routeMissing) -1 else http?.code()) {
+                            -1 -> "Your Mealie server doesn't support barcode lookup yet. Update the server to use this."
                             404 -> "No product found. You can search for the food in Pantry."
+                            502 -> "Open Food Facts didn't answer. Try again in a moment."
                             503 -> "Ask your Mealie admin to connect Open Food Facts in Site Settings."
                             else -> "Could not look up this barcode. Try again."
                         }

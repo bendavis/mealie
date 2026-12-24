@@ -19,8 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.mealie.mise.ui.MiseViewModel
 import io.mealie.mise.ui.theme.MiseAccent
+import kotlin.math.roundToInt
 
 enum class MoreSection(val label: String) {
     Pantry("Pantry"),
@@ -264,7 +265,7 @@ private fun TimelineSection(viewModel: MiseViewModel) {
                         }
                         if (s.avgCalories > 0) {
                             Text(
-                                text = "Avg: ${s.avgCalories} kcal · ${s.avgProteinG}g protein · ~$${String.format("%.2f", s.avgCostPerServingUsd)}/serving",
+                                text = "Avg: ${s.avgCalories.roundToInt()} kcal · ${String.format("%.1f", s.avgProteinG)}g protein · ~$${String.format("%.2f", s.avgCostPerServingUsd)}/serving",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -500,6 +501,7 @@ private fun SettingsSection(viewModel: MiseViewModel) {
             value = draftUrl,
             onValueChange = { draftUrl = it },
             label = { Text("Server URL") },
+            placeholder = { Text("https://mealie.example.com") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )

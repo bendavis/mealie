@@ -19,6 +19,8 @@ import io.mealie.mise.ui.MiseApp
 import io.mealie.mise.ui.MiseViewModel
 import io.mealie.mise.ui.theme.MiseTheme
 
+private val SHARED_URL_RE = Regex("""https?://\S+""")
+
 class MainActivity : ComponentActivity() {
     private val viewModel: MiseViewModel by viewModels()
 
@@ -41,8 +43,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val sharedUrl = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            intent.getStringExtra(Intent.EXTRA_TEXT)
+        // Only on first launch: after a rotation or unfold the activity is recreated with the same intent, which
+        // would offer the same import again. Apps like TikTok share "caption + link", so keep only the link.
+        val sharedUrl = if (savedInstanceState == null && intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text -> SHARED_URL_RE.find(text)?.value ?: text.trim() }
         } else {
             null
         }
