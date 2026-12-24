@@ -23,7 +23,7 @@ from mealie.schema.ai.mise_ai import (
     SmartFillOut,
 )
 from mealie.services.ai.ask_ai_acp import ask_ai_acp
-from mealie.services.ai.mise_ai_service import MiseAiService
+from mealie.services.ai.mise_ai_service import ImageGenerationError, MiseAiService
 
 router = UserAPIRouter(prefix="/ai", tags=["AI: Kitchen Assistant"])
 
@@ -109,6 +109,8 @@ class MiseAiController(BaseUserController):
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Recipe not found")
         try:
             return await self.service.generate_recipe_image(recipe, style=(payload.style if payload else "editorial"))
+        except ImageGenerationError as e:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(e)) from e
         except ValueError as e:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
 

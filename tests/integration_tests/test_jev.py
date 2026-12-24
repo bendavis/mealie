@@ -226,3 +226,34 @@ def test_jev_matches_an_unresolved_parsed_food(
         assert response.json()[0]["ingredient"]["food"]["id"] == food["id"]
     finally:
         api_client.put(api_routes.ai_jev_settings, headers=admin_token, json={"apiKey": None})
+
+
+def test_jev_key_test(api_client: TestClient, admin_token: dict[str, str], monkeypatch: MonkeyPatch) -> None:
+    api_client.put(api_routes.ai_jev_settings, headers=admin_token, json={"apiKey": None})
+    response = api_client.post(api_routes.ai_jev_settings_test, headers=admin_token)
+    assert response.status_code == 503
+    assert "API key" in response.json()["detail"]
+
+    response = api_client.put(api_routes.ai_jev_settings, headers=admin_token, json={"apiKey": KEY})
+    assert response.status_code == 204, response.text
+
+    def accepting_client(service: JevService) -> httpx.AsyncClient:
+        def evaluate(request: httpx.Request) -> httpx.Response:
+            questions = json.loads(request.content)["questions"]
+            return httpx.Response(200, json={"answers": {key: {"type": "noul", "noul": 0.9} for key in questions}})
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(evaluate))
+
+    monkeypatch.setattr(JevService, "_client", accepting_client)
+    response = api_client.post(api_routes.ai_jev_settings_test, headers=admin_token)
+    assert response.status_code == 204, response.text
+
+    def rejecting_client(service: JevService) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(401)))
+
+    monkeypatch.setattr(JevService, "_client", rejecting_client)
+    response = api_client.post(api_routes.ai_jev_settings_test, headers=admin_token)
+    assert response.status_code == 502
+    assert "rejected" in response.json()["detail"]
+
+    api_client.put(api_routes.ai_jev_settings, headers=admin_token, json={"apiKey": None})

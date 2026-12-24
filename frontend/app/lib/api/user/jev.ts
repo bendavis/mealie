@@ -12,6 +12,9 @@ export function useJevApi() {
     setKey(apiKey: string | null) {
       return $fetch(`${prefix}/settings`, { method: "PUT", headers: headers(), body: { apiKey } });
     },
+    testKey() {
+      return $fetch(`${prefix}/settings/test`, { method: "POST", headers: headers() });
+    },
     search(prompt: string) {
       return $fetch<JevRecipeMatch[]>(`${prefix}/search`, { method: "POST", headers: headers(), body: { prompt } });
     },

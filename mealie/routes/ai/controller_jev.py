@@ -31,6 +31,17 @@ class JevController(BaseRecipeController):
         self.repos.group_ai_provider_settings.set_jev_key(encrypt_key(key) if key else None)
         return Response(status_code=http.HTTP_204_NO_CONTENT)
 
+    @router.post("/settings/test", status_code=http.HTTP_204_NO_CONTENT, dependencies=[require(Perm.GROUP_MANAGE)])
+    async def test_settings(self) -> Response:
+        """Send TypeSafe one small question with the saved key, so a bad key shows up here and not mid-feature."""
+        jev = self.jev()
+        self.session.close()
+        try:
+            await jev.test_key()
+        except JevError as exc:
+            raise HTTPException(http.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        return Response(status_code=http.HTTP_204_NO_CONTENT)
+
     def jev(self) -> JevService:
         try:
             return JevService(self.repos.group_ai_provider_settings.get_jev_key())

@@ -5,13 +5,41 @@
       <p class="mb-4">
         {{ $t("jev.settings-description") }}
       </p>
+      <div class="d-flex align-center flex-wrap ga-2 mb-4">
+        <v-chip
+          :color="configured ? 'success' : undefined"
+          :prepend-icon="configured ? $globals.icons.checkboxMarkedCircle : $globals.icons.alertCircle"
+          variant="tonal"
+          label
+        >
+          {{ configured ? $t("jev.key-saved") : $t("jev.no-key-saved") }}
+        </v-chip>
+        <v-btn
+          v-if="configured"
+          variant="outlined"
+          size="small"
+          :loading="testing"
+          :disabled="saving"
+          @click="test"
+        >
+          {{ $t("jev.test-key") }}
+        </v-btn>
+      </div>
+      <v-alert
+        v-if="testResult"
+        :type="testResult.success ? 'success' : 'error'"
+        variant="tonal"
+        density="compact"
+        class="mb-4"
+      >
+        {{ testResult.message }}
+      </v-alert>
       <v-form @submit.prevent="save(key.trim())">
         <v-text-field
           v-model="key"
           type="password"
           autocomplete="new-password"
-          :label="$t('jev.api-key')"
-          :placeholder="configured ? $t('jev.key-saved') : undefined"
+          :label="configured ? $t('jev.replace-key') : $t('jev.api-key')"
           :disabled="saving"
         />
         <div class="d-flex flex-wrap ga-2">
@@ -37,10 +65,13 @@ const i18n = useI18n();
 const api = useJevApi();
 const key = ref("");
 const saving = ref(false);
+const testing = ref(false);
+const testResult = ref<{ success: boolean; message: string } | null>(null);
 
 async function save(value: string | null) {
   if (saving.value || value === "") return;
   saving.value = true;
+  testResult.value = null;
   try {
     await api.setKey(value);
     key.value = "";
@@ -52,6 +83,21 @@ async function save(value: string | null) {
   }
   finally {
     saving.value = false;
+  }
+}
+
+async function test() {
+  testing.value = true;
+  testResult.value = null;
+  try {
+    await api.testKey();
+    testResult.value = { success: true, message: i18n.t("jev.key-works") };
+  }
+  catch (err: any) {
+    testResult.value = { success: false, message: err?.data?.detail || i18n.t("jev.key-test-failed") };
+  }
+  finally {
+    testing.value = false;
   }
 }
 </script>

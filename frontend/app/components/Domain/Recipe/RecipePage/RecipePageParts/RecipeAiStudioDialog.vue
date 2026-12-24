@@ -281,7 +281,7 @@
         <!-- Tab 4: Generate Photo -->
         <div v-else-if="tab === 'photo'">
           <p class="text-body-2 text-medium-emphasis mb-3">
-            Generate a recipe photo using your configured OpenAI provider key in Group Settings.
+            Generates a photo with the gpt-image-1 model, using the key and base URL of the default AI provider in Group Settings. That provider must offer OpenAI's image API.
           </p>
           <v-btn-toggle
             v-model="photoStyle"
@@ -549,7 +549,7 @@ async function runPhoto() {
   }
   catch (err: any) {
     photoError.value = true;
-    photoMessage.value = err?.data?.detail || "Configure an OpenAI API key in Group Settings → AI Providers to generate photos.";
+    photoMessage.value = err?.data?.detail || `Photo generation failed${err?.statusCode ? ` (HTTP ${err.statusCode})` : ""}. Test your AI provider in Group Settings.`;
   }
   finally {
     loading.value = false;
