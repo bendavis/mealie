@@ -103,7 +103,7 @@
             </div>
             <div
               v-if="stores.length > 1"
-              class="d-flex flex-wrap ga-1 mt-1"
+              class="mise-reroute-row mt-1"
             >
               <button
                 v-for="st in stores"
@@ -451,7 +451,33 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+.mise-reroute-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+@media (max-width: 600px) {
+  .mise-reroute-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+
+  .mise-reroute-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mise-reroute-row .mise-reroute-pill {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+}
+
 .mise-reroute-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 10.5px;

@@ -234,7 +234,8 @@ body,
 }
 
 @media (max-width: 780px) {
+  // Keep Vuetify's own bottom offset (e.g. a bottom drawer) on top of the mobile nav's height
   .mise-has-mobile-nav {
-    padding-bottom: 72px !important;
+    padding-bottom: calc(var(--v-layout-bottom, 0px) + 72px) !important;
   }
 }

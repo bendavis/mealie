@@ -4,7 +4,7 @@
     permanent
     rounded="t-xl"
     location="bottom"
-    class="pa-4 pt-2 mb-0"
+    class="shopping-add-drawer pa-4 pt-2 mb-0"
     width="300"
     rail-width="85"
     :rail="!showDetails"
@@ -58,3 +58,13 @@ const target = ref();
 // would otherwise register as an outside click and collapse the form
 onClickOutside(target, () => showDetails.value = false, { ignore: [".v-overlay-container"] });
 </script>
+
+<style scoped>
+/* The fixed mobile nav (AppMobileNav, 60px) covers the bottom of the screen at this width,
+   so sit the drawer on top of it instead of underneath */
+@media (max-width: 780px) {
+  .shopping-add-drawer {
+    bottom: 60px !important;
+  }
+}
+</style>
