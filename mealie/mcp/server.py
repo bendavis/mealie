@@ -56,7 +56,15 @@ auth_settings = AuthSettings(
     ),
     revocation_options=RevocationOptions(enabled=True),
 )
-mcp = MCPServer("Mealie", auth=auth_settings, auth_server_provider=provider)
+INSTRUCTIONS = (
+    "Mealie is the user's recipe manager, meal planner, and shopping list. These tools can do what the user can do "
+    "in Mealie's web app, so change data here rather than sending the user to the web editor. "
+    "Recipes: create_recipe and update_recipe write every part of a recipe, including the full ingredient list "
+    "and the cooking steps; read a recipe with get_recipe first and give the referenceId of each ingredient row and "
+    "the id of each step you keep. Foods, units, tags, categories, and tools are given by name. "
+    "Most tools have a plural form that changes many items in one call."
+)
+mcp = MCPServer("Mealie", instructions=INSTRUCTIONS, auth=auth_settings, auth_server_provider=provider)
 _rate_lock = threading.Lock()
 _rate_buckets: dict[tuple[str, str], tuple[float, int]] = {}
 _rate_limits = {
