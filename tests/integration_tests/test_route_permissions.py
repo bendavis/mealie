@@ -48,6 +48,7 @@ EXPECTED_ROUTE_PERMISSIONS: dict[Perm, set[str]] = {
     },
     Perm.GROUP_MANAGE: {
         "PUT     /api/ai/jev/settings",
+        "POST    /api/ai/jev/settings/test",
         "POST    /api/groups/ai-providers/providers",
         "POST    /api/groups/ai-providers/providers/test",
         "GET     /api/groups/ai-providers/providers/{provider_id}",

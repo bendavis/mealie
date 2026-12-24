@@ -24,6 +24,7 @@
           :items="local.providers"
           item-title="name"
           item-value="id"
+          :item-props="providerItemProps"
           clearable
           hide-details
           density="compact"
@@ -40,6 +41,7 @@
           :items="local.providers"
           item-title="name"
           item-value="id"
+          :item-props="providerItemProps"
           clearable
           hide-details
           density="compact"
@@ -56,6 +58,7 @@
           :items="local.providers"
           item-title="name"
           item-value="id"
+          :item-props="providerItemProps"
           clearable
           hide-details
           density="compact"
@@ -109,14 +112,26 @@
       variant="tonal"
       class="pa-0 mb-4"
     >
-      <v-row no-gutters>
-        <v-col :cols="10">
-          <v-card-text>
+      <div class="d-flex align-center flex-wrap">
+        <v-card-text class="flex-grow-1">
+          <div class="font-weight-medium">
             {{ provider.name }}
-          </v-card-text>
-        </v-col>
-
-        <v-col :cols="2">
+          </div>
+          <div v-if="describeProvider(provider.id)" class="text-caption text-medium-emphasis">
+            {{ describeProvider(provider.id) }}
+          </div>
+        </v-card-text>
+        <div class="d-flex align-center ms-auto pe-2">
+          <v-btn
+            variant="outlined"
+            size="small"
+            class="me-2"
+            :loading="testingId === provider.id"
+            :disabled="testingId !== null"
+            @click="testProvider(provider.id)"
+          >
+            {{ $t('group.ai-provider-settings.test-connection') }}
+          </v-btn>
           <BaseButtonGroup
             :buttons="[
               {
@@ -133,14 +148,24 @@
             @edit="openEdit(provider.id)"
             @delete="$emit('delete', provider.id)"
           />
-        </v-col>
-      </v-row>
+        </div>
+      </div>
+      <v-alert
+        v-if="testResults[provider.id]"
+        :type="testResults[provider.id]!.success ? 'success' : 'error'"
+        variant="tonal"
+        density="compact"
+        class="mx-4 mb-4"
+      >
+        {{ testResults[provider.id]!.message }}
+      </v-alert>
     </v-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { AIProviderCreate, AIProviderUpdate } from "~/lib/api/types/group";
+import { useAIProviders } from "~/composables/use-ai-providers";
+import type { AIProviderCreate, AIProviderOut, AIProviderUpdate } from "~/lib/api/types/group";
 import type { AIProviderSettingsOut } from "~/lib/api/types/user";
 
 const providerSettings = defineModel<AIProviderSettingsOut>({ required: true });
@@ -179,5 +204,77 @@ function openCreate() {
 function openEdit(id: string) {
   editingProviderId.value = id;
   dialogOpen.value = true;
+}
+
+const i18n = useI18n();
+const { getOne, testSavedOne } = useAIProviders();
+
+// The settings only carry provider names, so fetch each provider to show what it actually is.
+const details = reactive<Record<string, AIProviderOut | null>>({});
+watch(
+  () => local.providers,
+  async (providers) => {
+    await Promise.all(providers.map(async ({ id }) => {
+      const { data } = await getOne(id);
+      details[id] = data ?? null;
+    }));
+  },
+  { immediate: true },
+);
+
+function providerHost(baseUrl: string | null | undefined): string {
+  if (!baseUrl) return "api.openai.com";
+  try {
+    return new URL(baseUrl).host;
+  }
+  catch {
+    return baseUrl;
+  }
+}
+
+function describeProvider(id: string): string {
+  const provider = details[id];
+  if (!provider) return "";
+  return `${i18n.t("group.ai-provider-settings.model")}: ${provider.model} · ${providerHost(provider.baseUrl)}`;
+}
+
+function providerItemProps(item: { id: string }) {
+  return { subtitle: describeProvider(item.id) || undefined };
+}
+const testingId = ref<string | null>(null);
+const testResults = reactive<Record<string, { success: boolean; message: string } | null>>({});
+
+// Tests what's saved, so the result says whether features using this provider will work right now.
+async function testProvider(id: string) {
+  testingId.value = id;
+  testResults[id] = null;
+  try {
+    const { data, error } = await testSavedOne(id);
+    if (!data) {
+      const detail = error?.response?.data?.detail;
+      testResults[id] = {
+        success: false,
+        message: typeof detail === "string" ? detail : i18n.t("group.ai-provider-settings.test-connection-failed"),
+      };
+      return;
+    }
+    if (!data.success) {
+      testResults[id] = {
+        success: false,
+        message: data.message || i18n.t("group.ai-provider-settings.test-connection-failed"),
+      };
+      return;
+    }
+    let message = i18n.t("group.ai-provider-settings.test-connection-succeeded");
+    if (typeof data.supportsImages === "boolean") {
+      message += data.supportsImages
+        ? ` — ${i18n.t("group.ai-provider-settings.supports-images")}`
+        : ` — ${i18n.t("group.ai-provider-settings.text-only-provider")}`;
+    }
+    testResults[id] = { success: true, message };
+  }
+  finally {
+    testingId.value = null;
+  }
 }
 </script>

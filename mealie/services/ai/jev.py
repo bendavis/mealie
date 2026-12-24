@@ -87,6 +87,9 @@ class JevService:
             raise JevError("TypeSafe returned an incomplete evaluation.")
         return {key: answer.noul for key, answer in result.answers.items()}
 
+    async def test_key(self) -> None:
+        await self.evaluate({"name": "Tomato soup"}, {"is_food": "Is this a food?"})
+
     async def evaluate(self, state: dict, questions: dict[str, str]) -> dict[str, float]:
         if not questions:
             return {}

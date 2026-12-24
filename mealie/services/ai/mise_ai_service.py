@@ -25,10 +25,32 @@ from mealie.schema.recipe.recipe import RecipeOut
 from mealie.services._base_service import BaseService
 from mealie.services.recipe.recipe_data_service import RecipeDataService
 
+IMAGE_MODEL = "gpt-image-1"
+"""Photo generation calls the provider's OpenAI-compatible images API with this model, not the provider's chat model."""
+
 UNIT_PREFIX_RE = re.compile(
     r"^(pinch|dash|clove|cloves|bunch|bunches|tbsp|tsp|cup|cups|oz|lb|lbs|g|kg|ml|l|can|cans|slice|slices)\s+(?:of\s+)?(.+)$",
     re.IGNORECASE,
 )
+
+
+class ImageGenerationError(Exception):
+    """The provider could not be reached or could not make the image. The message is safe to show the user."""
+
+
+def _upstream_error_message(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, dict) and error.get("message"):
+        return str(error["message"])
+    if isinstance(error, str) and error:
+        return error
+    return response.text[:300] or response.reason_phrase
+
+
 TIME_RANGE_RE = re.compile(r"(\d+)(?:\s*[–-]\s*(\d+))?\s*(min|minute|minutes|hr|hour|hours)\b", re.IGNORECASE)
 
 KNOWN_UNIT_COSTS: dict[str, tuple[int, float, float, float, float]] = {
@@ -258,10 +280,18 @@ class MiseAiService(BaseService):
         providers = (self.repos.group_ai_providers.get_one(summary.id) for summary in summaries)
         return [provider for provider in providers if provider is not None]
 
+    def _image_generation_provider(self) -> AIProviderOut | None:
+        """The group's default provider, else the first provider with a key."""
+        settings = self.repos.group_ai_provider_settings.get_one(self.group_id)
+        if settings and settings.default_provider_id:
+            default = self.repos.group_ai_providers.get_one(settings.default_provider_id)
+            if default and default.api_key:
+                return default
+        return next((p for p in self._group_providers() if p.api_key), None)
+
     async def generate_recipe_image(self, recipe: RecipeOut, style: str = "editorial") -> RecipeGenerateImageOut:
-        providers = self._group_providers()
-        openai_provider = next((p for p in providers if p.api_key), None)
-        if not openai_provider or not openai_provider.api_key:
+        openai_provider = self._image_generation_provider()
+        if not openai_provider:
             raise ValueError("No AI provider API key is configured in Group Settings.")
 
         top_ings = ", ".join(
@@ -276,24 +306,46 @@ class MiseAiService(BaseService):
         }.get(style, "clean overhead food photography")
         prompt = f"Appetizing plated dish of {recipe.name} featuring {top_ings}. {style_desc}. No text or watermarks."
 
+        name = openai_provider.name
         base_url = (openai_provider.base_url or "https://api.openai.com/v1").rstrip("/")
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(
-                f"{base_url}/images/generations",
-                headers={"Authorization": f"Bearer {openai_provider.api_key}"},
-                json={"model": "gpt-image-1", "prompt": prompt, "size": "1024x1024"},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            item = (data.get("data") or [{}])[0]
-            if item.get("b64_json"):
-                img_bytes = base64.b64decode(item["b64_json"])
-            elif item.get("url"):
-                img_resp = await client.get(item["url"])
-                img_resp.raise_for_status()
-                img_bytes = img_resp.content
-            else:
-                raise ValueError("Image generation API returned no image payload.")
+        headers = {**openai_provider.request_headers, "Authorization": f"Bearer {openai_provider.api_key}"}
+        timeout = max(openai_provider.timeout, 60)
+        # Messages name the provider but never its URL: any recipe editor may call this, not only group managers.
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.post(
+                    f"{base_url}/images/generations",
+                    headers=headers,
+                    params=openai_provider.request_params or None,
+                    json={"model": IMAGE_MODEL, "prompt": prompt, "size": "1024x1024"},
+                )
+                if resp.is_error:
+                    reason = _upstream_error_message(resp)
+                    raise ImageGenerationError(
+                        f"{name} could not generate the photo (HTTP {resp.status_code}): {reason}"
+                    )
+                try:
+                    data = resp.json()
+                    item = (data.get("data") or [{}])[0]
+                except (ValueError, AttributeError, IndexError, TypeError) as exc:
+                    raise ImageGenerationError(f"{name} answered, but not with an image API response.") from exc
+                if item.get("b64_json"):
+                    img_bytes = base64.b64decode(item["b64_json"])
+                elif item.get("url"):
+                    img_resp = await client.get(item["url"])
+                    if img_resp.is_error:
+                        raise ImageGenerationError(
+                            f"{name} made the photo, but downloading it failed (HTTP {img_resp.status_code})."
+                        )
+                    img_bytes = img_resp.content
+                else:
+                    raise ImageGenerationError(f"{name} returned no image.")
+        except httpx.TimeoutException as exc:
+            raise ImageGenerationError(
+                f"{name} did not finish the photo within {timeout} seconds. Raise the provider's timeout or try again."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ImageGenerationError(f"Could not reach {name} to generate the photo ({type(exc).__name__}).") from exc
 
         data_service = RecipeDataService(recipe.id)
         data_service.write_image(img_bytes, extension="png")
