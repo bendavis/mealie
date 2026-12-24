@@ -55,18 +55,70 @@
     >
       <v-card-text>{{ $t('shopping-list.are-you-sure-you-want-to-delete-this-item') }}</v-card-text>
     </BaseDialog>
-    <div class="mise-page-head mt-2">
+    <div
+      class="mise-page-head mt-2"
+      :class="{ 'shopping-head--compact': xs }"
+    >
       <div>
-        <div class="mise-page-eyebrow">
+        <div
+          v-if="!xs"
+          class="mise-page-eyebrow"
+        >
           KITCHEN · SUPPLY
         </div>
         <h1 class="mise-page-title">
           {{ $t('shopping-list.shopping-lists') }}
         </h1>
       </div>
+
+      <!-- Phones: the page controls sit beside the title instead of taking their own rows -->
+      <div
+        v-if="xs"
+        class="d-flex align-center ga-1"
+      >
+        <v-btn
+          :icon="$globals.icons.createAlt"
+          :aria-label="$t('shopping-list.create-shopping-list')"
+          color="success"
+          variant="tonal"
+          size="small"
+          @click="state.createDialog = true"
+        />
+        <v-menu location="bottom end">
+          <template #activator="{ props: menuProps }">
+            <v-btn
+              v-bind="menuProps"
+              :icon="$globals.icons.dotsVertical"
+              :aria-label="$t('general.menu')"
+              variant="text"
+              size="small"
+            />
+          </template>
+          <v-list density="compact">
+            <v-list-item
+              :prepend-icon="pageMode === 'master' ? $globals.icons.formatListCheck : $globals.icons.cartCheck"
+              :title="pageMode === 'master' ? $t('shopping-list.manage-lists') : $t('shopping-list.all-stores')"
+              @click="pageMode = pageMode === 'master' ? 'lists' : 'master'"
+            />
+            <v-list-item @click="preferences.viewAllLists = !preferences.viewAllLists">
+              <template #prepend>
+                <v-checkbox-btn
+                  :model-value="preferences.viewAllLists"
+                  density="compact"
+                  readonly
+                />
+              </template>
+              <v-list-item-title>{{ $t('general.show-all') }}</v-list-item-title>
+            </v-list-item>
+          </v-list>
+        </v-menu>
+      </div>
     </div>
 
-    <v-container class="d-flex align-center justify-space-between flex-wrap ga-2 px-0 pt-0 pb-4">
+    <v-container
+      v-if="!xs"
+      class="d-flex align-center justify-space-between flex-wrap ga-2 px-0 pt-0 pb-4"
+    >
       <v-btn-toggle
         v-model="pageMode"
         mandatory
@@ -163,6 +215,7 @@ const auth = useMealieAuth();
 const i18n = useI18n();
 const ready = ref(false);
 const pageMode = ref<"master" | "lists">("master");
+const { xs } = useDisplay();
 const userApi = useUserApi();
 const route = useRoute();
 
@@ -302,3 +355,11 @@ async function deleteOne() {
   }
 }
 </script>
+
+<style scoped>
+.shopping-head--compact {
+  align-items: center;
+  flex-wrap: nowrap;
+  margin-bottom: 10px;
+}
+</style>

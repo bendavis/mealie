@@ -94,6 +94,11 @@ const props = defineProps({
     type: Array as () => IngredientUnitOut[],
     required: true,
   },
+  // Where the suggestion menu opens; by default upward on small screens, where the field sits at the bottom
+  menuLocation: {
+    type: String as () => "top" | "bottom" | undefined,
+    default: undefined,
+  },
 });
 
 const emit = defineEmits<{ (e: "save"): void }>();
@@ -103,7 +108,7 @@ const i18n = useI18n();
 const { createAssignFood } = useShoppingListItemEditor(listItem);
 
 const { smAndDown } = useDisplay();
-const menuDirection = computed(() => smAndDown.value ? "top" : "bottom");
+const menuDirection = computed(() => props.menuLocation ?? (smAndDown.value ? "top" : "bottom"));
 
 const inputRef = ref<{ focus: () => void } | null>(null);
 const selected = ref<IngredientFoodOut | string | null>(null);

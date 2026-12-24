@@ -2,7 +2,7 @@
   <div class="mise-all-stores">
     <!-- Top Controls Bar -->
     <div class="mise-stores-toolbar">
-      <div class="d-flex align-center ga-2 flex-wrap">
+      <div class="mise-store-tabs">
         <button
           type="button"
           class="mise-store-tab"
@@ -23,7 +23,75 @@
         </button>
       </div>
 
-      <div class="d-flex align-center ga-2 flex-wrap">
+      <!-- Phones: the view toggles live in one menu so the list keeps the screen -->
+      <v-menu
+        v-if="xs"
+        :close-on-content-click="false"
+        location="bottom end"
+      >
+        <template #activator="{ props: menuProps }">
+          <button
+            v-bind="menuProps"
+            type="button"
+            class="mise-options-btn"
+            :class="{ 'mise-options-btn--changed': viewOptionsChanged }"
+            :aria-label="$t('shopping-list.view-options')"
+          >
+            <v-icon size="18">
+              {{ $globals.icons.tune }}
+            </v-icon>
+          </button>
+        </template>
+        <v-list
+          density="compact"
+          min-width="220"
+        >
+          <v-list-item @click="consolidatedMode = !consolidatedMode">
+            <v-list-item-title>Consolidated</v-list-item-title>
+            <template #append>
+              <v-switch
+                :model-value="consolidatedMode"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                readonly
+              />
+            </template>
+          </v-list-item>
+          <v-list-item @click="storeMode = !storeMode">
+            <v-list-item-title>Store Mode</v-list-item-title>
+            <template #append>
+              <v-switch
+                :model-value="storeMode"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                readonly
+              />
+            </template>
+          </v-list-item>
+          <v-list-item @click="subView = subView === 'flow' ? 'list' : 'flow'">
+            <v-list-item-title>Flow Map</v-list-item-title>
+            <template #append>
+              <v-switch
+                :model-value="subView === 'flow'"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                readonly
+              />
+            </template>
+          </v-list-item>
+        </v-list>
+      </v-menu>
+
+      <div
+        v-else
+        class="d-flex align-center ga-2 flex-wrap"
+      >
         <button
           type="button"
           class="mise-mode-pill"
@@ -65,6 +133,47 @@
           </button>
         </div>
       </div>
+    </div>
+
+    <!-- Add an item, in either mode; on All Stores it needs an explicit target store -->
+    <div class="mise-add-bar">
+      <v-menu
+        v-if="activeStoreId === 'all' && lists.length > 1"
+        location="bottom start"
+      >
+        <template #activator="{ props: menuProps }">
+          <button
+            v-bind="menuProps"
+            type="button"
+            class="mise-add-target"
+          >
+            <span class="mise-add-target__label">{{ $t("shopping-list.add-to") }}</span>
+            <span class="mise-add-target__store">
+              <span class="text-truncate">{{ addTargetName }}</span>
+              <v-icon size="14">{{ $globals.icons.chevronDown }}</v-icon>
+            </span>
+          </button>
+        </template>
+        <v-list density="compact">
+          <v-list-item
+            v-for="list in lists"
+            :key="list.id"
+            :active="addTargetId === list.id"
+            color="primary"
+            :title="list.name || ''"
+            @click="addTargetId = list.id"
+          />
+        </v-list>
+      </v-menu>
+      <ShoppingListQuickAdd
+        v-model="newItem"
+        class="mise-add-bar__field"
+        :foods="allFoods || []"
+        :labels="allLabels || []"
+        :units="allUnits || []"
+        menu-location="bottom"
+        @save="addItem"
+      />
     </div>
 
     <!-- Flow Map View -->
@@ -140,9 +249,38 @@
           </div>
         </label>
 
+        <!-- Phones: one chip for the item's store, tap to move it, so rows stay one line -->
+        <v-menu
+          v-if="xs && !storeMode && lists.length > 1"
+          location="bottom end"
+        >
+          <template #activator="{ props: menuProps }">
+            <button
+              v-bind="menuProps"
+              type="button"
+              class="mise-inline-pill mise-row-store"
+            >
+              <span class="text-truncate">{{ storeNameById.get(row.shoppingListId) }}</span>
+              <v-icon size="14">
+                {{ $globals.icons.chevronDown }}
+              </v-icon>
+            </button>
+          </template>
+          <v-list density="compact">
+            <v-list-item
+              v-for="list in lists"
+              :key="list.id"
+              :active="row.shoppingListId === list.id"
+              color="primary"
+              :title="list.name || ''"
+              @click="moveRowToStore(row, list.id)"
+            />
+          </v-list>
+        </v-menu>
+
         <!-- 1-Tap Inline Store Pills (No dropdowns!) -->
         <div
-          v-if="!storeMode && lists.length > 1"
+          v-else-if="!storeMode && lists.length > 1"
           class="mise-inline-stores"
         >
           <button
@@ -162,8 +300,12 @@
 </template>
 
 <script setup lang="ts">
+import { uuid4 } from "~/composables/use-utils";
 import ShoppingSupplyFlowMap, { type FlowSupplyItem } from "./ShoppingSupplyFlowMap.vue";
-import type { ShoppingListIngredientAlternative, ShoppingListSummary } from "~/lib/api/types/household";
+import ShoppingListQuickAdd from "./ShoppingListQuickAdd.vue";
+import { useUserApi } from "~/composables/api";
+import { useFoodStore, useLabelStore, useUnitStore } from "~/composables/store";
+import type { ShoppingListIngredientAlternative, ShoppingListItemOut, ShoppingListSummary } from "~/lib/api/types/household";
 
 interface RawShoppingItem {
   id: string;
@@ -208,6 +350,9 @@ const subView = ref<"list" | "flow">("list");
 const storeMode = ref(false);
 const consolidatedMode = ref(true);
 const loading = ref(false);
+const { xs } = useDisplay();
+// Flags the phone options button when the view differs from the defaults, since the toggles are out of sight
+const viewOptionsChanged = computed(() => !consolidatedMode.value || storeMode.value || subView.value === "flow");
 const allItems = ref<RawShoppingItem[]>([]);
 const movedFromMap = ref<Record<string, string>>({});
 const recipeInfoById = ref<Record<string, { name: string; slug: string; latestDate?: string }>>({});
@@ -455,6 +600,71 @@ async function rerouteItemsToStore(itemIds: string[], targetStoreId: string) {
   }
 }
 
+// ===============================================================
+// Add Item
+
+const userApi = useUserApi();
+const { store: allFoods } = useFoodStore();
+const { store: allLabels } = useLabelStore();
+const { store: allUnits } = useUnitStore();
+
+const addTargetId = ref<string>(props.lists[0]?.id || "");
+const addTargetName = computed(() => storeNameById.value.get(addTargetId.value) || "");
+
+// A store tab is the target while it's open; on All Stores the "Add to" pills pick it
+watch(activeStoreId, (id) => {
+  if (id !== "all") addTargetId.value = id;
+});
+watch(() => props.lists, (lists) => {
+  if (!lists.some(l => l.id === addTargetId.value)) addTargetId.value = lists[0]?.id || "";
+});
+
+function newItemFactory(): ShoppingListItemOut {
+  const list = props.lists.find(l => l.id === addTargetId.value);
+  return {
+    id: uuid4(),
+    shoppingListId: addTargetId.value,
+    groupId: list?.groupId || "",
+    householdId: list?.householdId || "",
+    checked: false,
+    position: 0,
+    quantity: 0,
+    unit: null,
+    food: null,
+    label: null,
+    note: "",
+    display: "",
+    labelId: null,
+    unitId: null,
+    foodId: null,
+    extras: {},
+    recipeReferences: [],
+    alternatives: [],
+    createdAt: null,
+    updatedAt: null,
+  };
+}
+
+const newItem = ref<ShoppingListItemOut>(newItemFactory());
+
+async function addItem() {
+  const targetId = activeStoreId.value === "all" ? addTargetId.value : activeStoreId.value;
+  if (!targetId || (!newItem.value.foodId && !newItem.value.note)) return;
+
+  const item = { ...newItem.value, shoppingListId: targetId };
+  newItem.value = newItemFactory();
+  await userApi.shopping.items.createOne(item);
+  // The server may merge the new item into an existing one, so reload rather than insert locally
+  await refreshItems();
+}
+
+async function refreshItems() {
+  const { data } = await userApi.shopping.items.getAll(1, 250);
+  if (data) {
+    allItems.value = data.items as RawShoppingItem[];
+  }
+}
+
 watch(() => props.lists.length, fetchAllItems, { immediate: true });
 </script>
 
@@ -468,7 +678,84 @@ watch(() => props.lists.length, fetchAllItems, { immediate: true });
   margin-bottom: 14px;
 }
 
+.mise-store-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mise-add-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mise-add-bar__field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Store picker beside the add field, matching its height */
+.mise-add-target {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex-shrink: 0;
+  max-width: 40%;
+  height: 56px;
+  padding: 0 12px;
+  border-radius: 28px;
+  border: 1px solid var(--mise-border-strong);
+  background: var(--mise-surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mise-add-target__label {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--mise-text-muted);
+  white-space: nowrap;
+}
+
+.mise-add-target__store {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--mise-accent);
+}
+
+.mise-options-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--mise-border-strong);
+  background: var(--mise-surface);
+  color: var(--mise-text-muted);
+  cursor: pointer;
+}
+
+.mise-options-btn--changed {
+  border-color: var(--mise-accent);
+  color: var(--mise-accent);
+}
+
 .mise-store-tab {
+  white-space: nowrap;
+  flex-shrink: 0;
   padding: 5px 12px;
   border-radius: 999px;
   font-size: 12px;
@@ -568,6 +855,15 @@ watch(() => props.lists.length, fetchAllItems, { immediate: true });
   cursor: pointer;
 }
 
+.mise-item-check input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  accent-color: var(--mise-accent);
+  cursor: pointer;
+}
+
 .mise-item-name {
   font-weight: 600;
   font-size: 14px;
@@ -627,5 +923,72 @@ watch(() => props.lists.length, fetchAllItems, { immediate: true });
   border-color: var(--mise-accent);
   background: var(--mise-primary-soft);
   color: var(--mise-accent);
+}
+
+.mise-inline-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Phones: controls on as few lines as possible so the list keeps the screen,
+   with finger-sized checkboxes and pills */
+@media (max-width: 600px) {
+  /* One line: scrolling store tabs, then the options button */
+  .mise-stores-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .mise-store-tabs {
+    flex: 1;
+  }
+
+  .mise-store-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .mise-store-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mise-store-tab {
+    padding: 7px 14px;
+  }
+
+  .mise-add-bar {
+    margin-bottom: 10px;
+  }
+
+  .mise-item-row {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .mise-item-check {
+    min-width: 0;
+  }
+
+  .mise-row-store {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 42%;
+  }
+
+  .mise-item-check input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+    margin-top: 0;
+  }
+
+  .mise-inline-pill {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
 }
 </style>
