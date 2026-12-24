@@ -21,6 +21,7 @@ from mealie.lang.providers import get_locale_provider
 from mealie.mcp.server import mcp
 from mealie.repos.all_repositories import get_repositories
 from mealie.repos.repository_factory import AllRepositories
+from mealie.repos.repository_generic import RepositoryGeneric
 from mealie.schema.ai.mise_ai import AskAiProvider
 from mealie.schema.household.freezer import (
     FreezerItemCreate,
@@ -478,7 +479,7 @@ class _Names:
         return created.model_dump()
 
     def organizers(self, kind: str, names: list[str]) -> list[dict]:
-        repo = {"tags": self.repos.tags, "categories": self.repos.categories, "tools": self.repos.tools}[kind]
+        repo = _organizer_repos(self.repos)[kind]
         if kind not in self._organizers:
             self._organizers[kind] = repo.page_all(PaginationQuery(page=1, per_page=-1)).items
         known = self._organizers[kind]
@@ -1052,9 +1053,9 @@ async def parse_ingredients(lines: list[str], parser: Literal["nlp", "brute"] = 
                     "input": line,
                     "quantity": ingredient.quantity,
                     "unit": ingredient.unit.name if ingredient.unit else None,
-                    "unitId": str(ingredient.unit.id) if getattr(ingredient.unit, "id", None) else None,
+                    "unitId": str(unit_id) if (unit_id := getattr(ingredient.unit, "id", None)) else None,
                     "food": ingredient.food.name if ingredient.food else None,
-                    "foodId": str(ingredient.food.id) if getattr(ingredient.food, "id", None) else None,
+                    "foodId": str(food_id) if (food_id := getattr(ingredient.food, "id", None)) else None,
                     "note": ingredient.note,
                     "confidence": item.confidence.average,
                 }
@@ -1116,7 +1117,7 @@ def set_recipes_want_to_try(slugs_or_ids: list[str], want_to_try: bool = True) -
 )
 def list_recipe_organizers(kind: Literal["tags", "categories", "tools"], search: str = "") -> dict:
     with _context("recipes:read") as (_, repos, __):
-        repo = {"tags": repos.tags, "categories": repos.categories, "tools": repos.tools}[kind]
+        repo = _organizer_repos(repos)[kind]
         items = repo.page_all(PaginationQuery(page=1, per_page=-1, order_by="name")).items
         term = _normalize(search)
         return {
@@ -1315,6 +1316,10 @@ def _unit(repos: AllRepositories, unit_id: str) -> IngredientUnitOut:
     if not unit:
         raise ValueError(f"Unit not found: {unit_id}")
     return unit
+
+
+def _organizer_repos(repos: AllRepositories) -> dict[str, RepositoryGeneric[Any, Any]]:
+    return {"tags": repos.tags, "categories": repos.categories, "tools": repos.tools}
 
 
 def _normalize(value: str | None) -> str:
