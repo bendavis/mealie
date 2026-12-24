@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,6 +58,7 @@ fun HomeScreen(
     val mealPlans by viewModel.mealPlans.collectAsState()
     val pantryItems by viewModel.pantryItems.collectAsState()
     val stats by viewModel.timelineStats.collectAsState()
+    val signInExpired by viewModel.signInExpired.collectAsState()
 
     val today = rememberToday()
     val todayIso = today.toString()
@@ -77,6 +79,24 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (signInExpired) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Sign-in expired", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Mealie rejected the saved login, so Mise can't sync: what you see may be out of date, " +
+                            "and your shopping edits are waiting to send. Sign in again to catch up.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = onOpenSettings) { Text("Sign in") }
+                }
+            }
+        }
         // Date eyebrow + clickable stat pills (1:1 with MiseHomeHero)
         Text(
             text = todayLabel,

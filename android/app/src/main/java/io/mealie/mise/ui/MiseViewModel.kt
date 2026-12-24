@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
+import retrofit2.HttpException
 
 data class ChatMsg(val isUser: Boolean, val text: String)
 
@@ -83,6 +84,9 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
     val darkModePref = MutableStateFlow(repo.getDarkModePref())
 
     val statusMessage = MutableStateFlow("")
+
+    /** True after the server rejects the saved login, until a sync succeeds again (shown as a banner on Home). */
+    val signInExpired = MutableStateFlow(false)
     val syncing = MutableStateFlow(false)
     val offlineDownloadProgress = MutableStateFlow<Pair<Int, Int>?>(null)
 
@@ -139,6 +143,7 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             syncing.value = true
             repo.syncAll()
+                .also(::trackSignIn)
                 .onSuccess {
                     launch { repo.fetchTimelineStats().onSuccess { timelineStats.value = it } }
                     maybePrefetchDetails()
@@ -209,8 +214,9 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage.value = ""
                     lastAutoSyncMs = System.currentTimeMillis()
                     repo.syncAll()
+                        .also(::trackSignIn)
                         .onSuccess { statusMessage.value = it }
-                        .onFailure { statusMessage.value = "Sync failed: ${it.message}" }
+                        .onFailure { statusMessage.value = "Sync failed: ${repo.describeLoadError(it)}" }
                     launch { repo.fetchTimelineStats().onSuccess { timelineStats.value = it } }
                     maybePrefetchDetails()
                 }
@@ -219,11 +225,20 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun trackSignIn(result: Result<*>) {
+        val e = result.exceptionOrNull()
+        when {
+            e == null -> signInExpired.value = false
+            e is HttpException && (e.code() == 401 || e.code() == 403) -> signInExpired.value = true
+        }
+    }
+
     fun syncNow() {
         viewModelScope.launch {
             syncing.value = true
             lastAutoSyncMs = System.currentTimeMillis()
             repo.syncAll()
+                .also(::trackSignIn)
                 .onSuccess { statusMessage.value = it }
                 .onFailure {
                     // Only a network failure means "offline"; a rejected login, server error or unreadable reply
@@ -243,6 +258,7 @@ class MiseViewModel(application: Application) : AndroidViewModel(application) {
             statusMessage.value = "Refreshing full library..."
             lastAutoSyncMs = System.currentTimeMillis()
             repo.fullResync()
+                .also(::trackSignIn)
                 .onSuccess { statusMessage.value = it }
                 .onFailure { statusMessage.value = "Full refresh failed: ${it.message}" }
             repo.fetchTimelineStats().onSuccess { timelineStats.value = it }

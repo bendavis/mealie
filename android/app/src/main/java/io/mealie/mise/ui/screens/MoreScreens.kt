@@ -43,6 +43,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -435,6 +437,12 @@ private fun SettingsSection(viewModel: MiseViewModel) {
     var draftPassword by remember { mutableStateOf("") }
 
     val downloadedCount = remember(recipes) { recipes.count { it.detailSynced } }
+    val context = LocalContext.current
+    val appVersion = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }
+            .map { "Mise ${it.versionName} (build ${PackageInfoCompat.getLongVersionCode(it)})" }
+            .getOrDefault("Mise")
+    }
 
     Column(
         modifier = Modifier
@@ -442,6 +450,7 @@ private fun SettingsSection(viewModel: MiseViewModel) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Text(appVersion, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, lbl) ->
