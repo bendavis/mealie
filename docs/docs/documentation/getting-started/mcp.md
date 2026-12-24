@@ -77,8 +77,8 @@ Set `ACP_HOME` to use a different directory for the agent volume.
 
 ## Use Open Food Facts
 
-1. Open **Site Settings → Open Food Facts** as an administrator.
-2. Enter the sign-in password for `https://openfood.davis.ninja/mcp`.
+1. Set `OPENFOODFACTS_URL` on the Mealie server to your Open Food Facts server, for example `https://off.example.com`, and restart Mealie.
+2. Open **Site Settings → Open Food Facts** as an administrator and enter the sign-in password for that server's `/mcp` endpoint.
    To use an existing `food:read` OAuth token, select **Use an OAuth Access Token** and enter the token.
 3. Select **Connect**.
 

@@ -20,8 +20,6 @@ from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 from mealie.core.config import get_app_dirs, get_app_settings
 from mealie.schema.household.pantry import PantryProductOut
 
-ORIGIN = "https://openfood.davis.ninja"
-MCP_URL = f"{ORIGIN}/mcp"
 PRODUCTS_TOOL = "get_products"
 REDIRECT_URI = "http://127.0.0.1/mealie-open-food-facts"
 LOGIN_COOKIE = "__Host-off-login"
@@ -34,6 +32,18 @@ class OpenFoodFactsError(Exception):
 
 class OpenFoodFactsNotConfigured(OpenFoodFactsError):
     pass
+
+
+def _origin() -> str:
+    """The Open Food Facts server, from the OPENFOODFACTS_URL setting."""
+    url = get_app_settings().OPENFOODFACTS_URL
+    if not url:
+        raise OpenFoodFactsNotConfigured("Set OPENFOODFACTS_URL on the Mealie server to use Open Food Facts.")
+    return url.rstrip("/")
+
+
+def _mcp_url() -> str:
+    return f"{_origin()}/mcp"
 
 
 class ProductMatch(BaseModel):
@@ -78,7 +88,7 @@ def _store_token(token: str) -> None:
 async def _exchange_password(password: str) -> str:
     verifier, state = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-    async with httpx.AsyncClient(base_url=ORIGIN, timeout=10, follow_redirects=False) as client:
+    async with httpx.AsyncClient(base_url=_origin(), timeout=10, follow_redirects=False) as client:
         registration = await client.post(
             "/oauth/register",
             json={"redirect_uris": [REDIRECT_URI], "token_endpoint_auth_method": "none"},
@@ -91,7 +101,7 @@ async def _exchange_password(password: str) -> str:
             "response_type": "code",
             "state": state,
             "scope": "food:read",
-            "resource": MCP_URL,
+            "resource": _mcp_url(),
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         }
@@ -117,7 +127,7 @@ async def _exchange_password(password: str) -> str:
                 "client_id": client_id,
                 "redirect_uri": REDIRECT_URI,
                 "code_verifier": verifier,
-                "resource": MCP_URL,
+                "resource": _mcp_url(),
             },
         )
         exchange.raise_for_status()
@@ -133,7 +143,7 @@ async def _session(token: str) -> AsyncIterator[ClientSession]:
         async with (
             asyncio.timeout(20),
             httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=10) as client,
-            streamable_http_client(MCP_URL, http_client=client) as transport,
+            streamable_http_client(_mcp_url(), http_client=client) as transport,
             ClientSession(*transport) as session,
         ):
             await session.initialize()
