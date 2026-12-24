@@ -211,6 +211,239 @@ def _assert_single_item_tools(
     assert [item["id"] for item in deleted] == [item_id]
 
 
+def _assert_recipe_content_tools(
+    client: TestClient,
+    read_access: str,
+    write_access: str,
+    mealie_auth: dict[str, str],
+    food_id: str,
+    unit_id: str,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Build and edit a whole recipe through MCP calls alone, as a chat client would, and read it back over REST."""
+
+    def call(tool: str, /, **arguments: object) -> dict:
+        return _tool_result(_tool(client, write_access, tool, arguments))
+
+    def fails(tool: str, /, **arguments: object) -> bool:
+        response = _tool(client, write_access, tool, arguments)
+        assert response.status_code == 200, response.text
+        return response.json()["result"]["isError"]
+
+    def stored(slug: str) -> dict:
+        response = client.get(f"/api/recipes/{slug}", headers=mealie_auth)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def tag_names() -> set[str]:
+        return {
+            tag["name"]
+            for tag in client.get("/api/organizers/tags", params={"perPage": -1}, headers=mealie_auth).json()["items"]
+        }
+
+    assert _tool(client, read_access, "create_recipe", {"name": "MCP denied"}).status_code == 403
+
+    created = call(
+        "create_recipe",
+        name="MCP full pancakes",
+        description="Fluffy pancakes.",
+        recipe_servings=4,
+        recipe_yield_quantity=12,
+        recipe_yield="pancakes",
+        total_time_minutes=30,
+        prep_time_minutes=10,
+        perform_time_minutes=20,
+        org_url="https://example.com/pancakes",
+        tags=["MCP breakfast", "MCP quick"],
+        categories=["MCP brunch"],
+        tools=["MCP griddle"],
+        ingredients=[
+            {"title": "Batter", "quantity": 2, "unit": "mcpc", "food": "MCP plain flour", "note": "sifted"},
+            {"quantity": 1.5, "unit": "MCP tablespoon", "food": "MCP sugar"},
+            {"note": "a pinch of salt"},
+        ],
+        instructions=[
+            {"text": "Whisk the dry ingredients.", "ingredient_numbers": [1, 2, 3]},
+            {"title": "Cook", "text": "Cook on the griddle.", "duration_seconds": 120},
+        ],
+        notes=[{"title": "Tip", "text": "Rest the batter."}],
+        nutrition={"calories": "250"},
+        settings={"show_nutrition": True},
+    )
+    slug = created["slug"]
+    recipe = stored(slug)
+    assert recipe["name"] == "MCP full pancakes" and recipe["description"] == "Fluffy pancakes."
+    assert recipe["recipeServings"] == 4 and recipe["recipeYieldQuantity"] == 12 and recipe["recipeYield"] == "pancakes"
+    assert (recipe["totalTimeSeconds"], recipe["prepTimeSeconds"], recipe["performTimeSeconds"]) == (1800, 600, 1200)
+    assert recipe["orgURL"] == "https://example.com/pancakes"
+    assert {tag["name"] for tag in recipe["tags"]} == {"MCP breakfast", "MCP quick"}
+    assert [category["name"] for category in recipe["recipeCategory"]] == ["MCP brunch"]
+    assert [tool["name"] for tool in recipe["tools"]] == ["MCP griddle"]
+    flour, sugar, salt = recipe["recipeIngredient"]
+    # Existing foods and units are matched by alias or abbreviation, so they are not created again.
+    assert flour["food"]["id"] == food_id and flour["unit"]["id"] == unit_id
+    assert flour["quantity"] == 2 and flour["note"] == "sifted" and flour["title"] == "Batter"
+    assert sugar["food"]["name"] == "MCP sugar" and sugar["unit"]["name"] == "MCP tablespoon"
+    assert salt["food"] is None and salt["note"] == "a pinch of salt"
+    first, second = recipe["recipeInstructions"]
+    assert first["text"] == "Whisk the dry ingredients."
+    assert [ref["referenceId"] for ref in first["ingredientReferences"]] == [
+        flour["referenceId"],
+        sugar["referenceId"],
+        salt["referenceId"],
+    ]
+    assert second["title"] == "Cook" and second["durationSeconds"] == 120
+    assert [(note["title"], note["text"]) for note in recipe["notes"]] == [("Tip", "Rest the batter.")]
+    assert recipe["nutrition"]["calories"] == "250" and recipe["settings"]["showNutrition"] is True
+    assert created["ingredients"][0]["food"] == "MCP flour"
+
+    # The ingredient list and steps are replaced as a whole: kept rows and steps keep their ids and links.
+    updated = call(
+        "update_recipe",
+        slug_or_id=slug,
+        name="MCP buttermilk pancakes",
+        prep_time_minutes=0,
+        tags=["MCP breakfast", "MCP weekend"],
+        ingredients=[
+            {"reference_id": salt["referenceId"]},
+            {"reference_id": flour["referenceId"], "quantity": 3},
+            {"quantity": 1, "unit": "mcpc", "food": "MCP buttermilk"},
+        ],
+        instructions=[
+            {"id": second["id"], "text": "Cook until golden."},
+            {"id": first["id"]},
+            {
+                "text": "Stir in the buttermilk.",
+                "ingredient_numbers": [3],
+                "ingredient_reference_ids": [flour["referenceId"]],
+            },
+        ],
+    )
+    new_slug = updated["slug"]
+    recipe = stored(new_slug)
+    assert recipe["name"] == "MCP buttermilk pancakes" and recipe["prepTimeSeconds"] is None
+    assert recipe["totalTimeSeconds"] == 1800 and recipe["description"] == "Fluffy pancakes."
+    assert {tag["name"] for tag in recipe["tags"]} == {"MCP breakfast", "MCP weekend"}
+    rows = recipe["recipeIngredient"]
+    assert [row["referenceId"] for row in rows[:2]] == [salt["referenceId"], flour["referenceId"]]
+    assert rows[1]["quantity"] == 3 and rows[1]["note"] == "sifted" and rows[1]["food"]["id"] == food_id
+    assert rows[2]["food"]["name"] == "MCP buttermilk" and len(rows) == 3
+    steps = recipe["recipeInstructions"]
+    # Mealie gives steps new ids on every save, so match them by content.
+    assert [step["text"] for step in steps] == [
+        "Cook until golden.",
+        "Whisk the dry ingredients.",
+        "Stir in the buttermilk.",
+    ]
+    assert steps[0]["title"] == "Cook" and steps[0]["durationSeconds"] == 120
+    assert [step["id"] for step in updated["instructions"]] == [step["id"] for step in steps]
+    # The kept step keeps its links, less the sugar row that was removed.
+    assert [ref["referenceId"] for ref in steps[1]["ingredientReferences"]] == [
+        flour["referenceId"],
+        salt["referenceId"],
+    ]
+    assert [ref["referenceId"] for ref in steps[2]["ingredientReferences"]] == [
+        flour["referenceId"],
+        rows[2]["referenceId"],
+    ]
+    assert [note["text"] for note in recipe["notes"]] == ["Rest the batter."]
+
+    # A call that is not valid changes nothing, not even the tags it names.
+    for bad in (
+        {"tags": ["MCP never made"], "ingredients": [{"reference_id": str(uuid4())}]},
+        {"tags": ["MCP never made"], "instructions": [{"id": str(uuid4())}]},
+        {"tags": ["MCP never made"], "instructions": [{"text": "Mix.", "ingredient_numbers": [9]}]},
+        {"tags": ["MCP never made"], "ingredients": [{"quantity": 1}]},
+        {"tags": ["MCP never made"], "ingredients": [{"food": "x", "food_id": food_id}]},
+        {"tags": ["MCP never made"], "instructions": [{"title": "No text"}]},
+    ):
+        assert fails("update_recipe", slug_or_id=new_slug, **bad), bad
+    assert "MCP never made" not in tag_names()
+    assert stored(new_slug)["recipeIngredient"] == rows
+    assert fails("update_recipe", slug_or_id=new_slug)
+
+    # Batch create checks every recipe first and creates none when one is not valid.
+    assert fails(
+        "create_recipes",
+        recipes=[{"name": "MCP batch good"}, {"name": "MCP batch bad", "instructions": [{"id": str(uuid4())}]}],
+    )
+    assert client.get("/api/recipes", params={"search": "MCP batch"}, headers=mealie_auth).json()["items"] == []
+    batch = call(
+        "create_recipes",
+        names=["MCP batch named"],
+        recipes=[{"name": "MCP batch full", "ingredients": [{"note": "1 egg"}], "instructions": [{"text": "Boil."}]}],
+    )["created"]
+    assert [item["name"] for item in batch] == ["MCP batch named", "MCP batch full"]
+    assert stored(batch[1]["slug"])["recipeInstructions"][0]["text"] == "Boil."
+    updated_batch = call(
+        "update_recipes",
+        recipes=[
+            {"slug_or_id": batch[0]["slug"], "recipe_servings": 2, "ingredients": [{"note": "2 eggs"}]},
+            {"slug_or_id": batch[1]["slug"], "categories": ["MCP brunch"]},
+        ],
+    )["updated"]
+    assert [row["note"] for row in updated_batch[0]["ingredients"]] == ["2 eggs"]
+    assert updated_batch[1]["categories"] == ["MCP brunch"]
+
+    parsed = call("parse_ingredients", lines=["2 cups flour", "1 tsp salt"])["ingredients"]
+    assert [row["input"] for row in parsed] == ["2 cups flour", "1 tsp salt"]
+    assert parsed[0]["quantity"] == 2
+    assert [item["name"] for item in call("list_recipe_organizers", kind="tags", search="MCP week")["items"]] == [
+        "MCP weekend"
+    ]
+    assert call("list_recipe_organizers", kind="tools")["items"][0]["name"] == "MCP griddle"
+
+    copy = call("duplicate_recipe", slug_or_id=new_slug, name="MCP pancake copy")
+    copied = stored(copy["slug"])
+    assert copied["name"] == "MCP pancake copy" and len(copied["recipeIngredient"]) == 3
+    made = call("set_recipe_last_made", slug_or_id=copy["id"])
+    assert made["lastMade"]
+    assert call("set_recipes_want_to_try", slugs_or_ids=[copy["slug"]])["updated"][0]["wantToTry"] is True
+    assert [item["slug"] for item in call("list_want_to_try")["items"]] == [copy["slug"]]
+    rated = call("set_recipe_rating", slug_or_id=copy["slug"], rating=4, is_favorite=True)
+    assert rated == {"slug": copy["slug"], "rating": 4, "isFavorite": True}
+    own = client.get(f"/api/users/self/ratings/{copy['id']}", headers=mealie_auth).json()
+    assert own["rating"] == 4 and own["isFavorite"] is True
+
+    from mealie.schema.recipe.recipe import RecipeDraft
+
+    async def scraped(url, repos, translator, html=None, **kwargs):
+        assert url == "https://example.com/soup"
+        return RecipeDraft(
+            name="MCP imported soup", recipe_ingredient=["1 onion"], recipe_instructions=[{"text": "Simmer."}]
+        ), None
+
+    monkeypatch.setattr("mealie.mcp.tools.create_from_html", scraped)
+    imported = call("import_recipe_from_url", url="https://example.com/soup")
+    soup = stored(imported["slug"])
+    assert soup["name"] == "MCP imported soup" and soup["recipeInstructions"][0]["text"] == "Simmer."
+
+    day = (datetime.now(UTC).date() + timedelta(days=60)).isoformat()
+    meal = call("add_meal_plan_entry", date=day, recipe_id=copy["id"])
+    cooked = call("set_meal_plan_entry_cooked", entry_id=meal["id"], note="Great with syrup.")
+    assert cooked["cooked"] is True
+    assert client.get(f"/api/households/mealplans/{meal['id']}", headers=mealie_auth).json()["cooked"] is True
+    assert fails("delete_meal_plan_entries", entry_ids=[meal["id"], 987654321])
+    assert call("delete_meal_plan_entries", entry_ids=[meal["id"]])["deleted"][0]["id"] == meal["id"]
+    assert client.get(f"/api/households/mealplans/{meal['id']}", headers=mealie_auth).status_code == 404
+
+    shopping = call("create_shopping_list", name="MCP pancake shop")
+    changes = call(
+        "add_recipes_to_shopping_list", list_id=shopping["id"], recipes=[{"recipe_id": copy["id"], "scale": 2}]
+    )
+    assert len(changes["created"]) == 3
+    stored_list = client.get(f"/api/households/shopping/lists/{shopping['id']}", headers=mealie_auth).json()
+    assert len(stored_list["listItems"]) == 3
+    assert call("delete_shopping_list", list_id=shopping["id"])["deleted"]["id"] == shopping["id"]
+    assert client.get(f"/api/households/shopping/lists/{shopping['id']}", headers=mealie_auth).status_code == 404
+
+    deleted = call("delete_recipes", slugs_or_ids=[copy["slug"], imported["id"]])["deleted"]
+    assert {item["slug"] for item in deleted} == {copy["slug"], imported["slug"]}
+    assert client.get(f"/api/recipes/{copy['slug']}", headers=mealie_auth).status_code == 404
+    assert fails("delete_recipes", slugs_or_ids=[new_slug, "mcp-no-such-recipe"])
+    assert client.get(f"/api/recipes/{new_slug}", headers=mealie_auth).status_code == 200
+
+
 def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient, monkeypatch: MonkeyPatch) -> None:
     # This test sends several OAuth flows and tool batches from one client address.
     monkeypatch.setitem(mcp_server._rate_limits, "/mcp", (180, 60))
@@ -692,6 +925,8 @@ def test_native_mcp_oauth_flow_and_switch(mcp_client: TestClient, monkeypatch: M
             "results"
         ]
         assert all(result["matches"][0]["id"] == unit_id and result["matches"][0]["exact"] for result in found_units)
+
+        _assert_recipe_content_tools(client, access, write_access, mealie_auth, food_id, unit_id, monkeypatch)
 
         # Ingredient rows change in place and keep their text and their links to steps.
         parsed_slug = client.post("/api/recipes", json={"name": "MCP ingredient recipe"}, headers=mealie_auth).json()

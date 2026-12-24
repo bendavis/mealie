@@ -4,11 +4,12 @@ import asyncio
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from datetime import date as Date
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.types import ToolAnnotations
 from PIL import UnidentifiedImageError
@@ -28,6 +29,7 @@ from mealie.schema.household.freezer import (
     FreezerScheduleUpdate,
 )
 from mealie.schema.household.group_shopping_list import (
+    ShoppingListAddRecipeParamsBulk,
     ShoppingListCreate,
     ShoppingListItemCreate,
     ShoppingListItemOut,
@@ -37,16 +39,37 @@ from mealie.schema.household.group_shopping_list import (
 )
 from mealie.schema.household.household import HouseholdOut
 from mealie.schema.meal_plan.new_meal import PlanEntryOut, PlanEntrySave, PlanEntryType
-from mealie.schema.recipe.recipe import RecipeCreate, RecipeDraft, RecipeSummary
-from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, IngredientUnitOut, RecipeIngredient
+from mealie.schema.recipe.recipe import RecipeCreate, RecipeDraft, RecipeOut, RecipeSummary
+from mealie.schema.recipe.recipe_ingredient import (
+    IngredientFoodOut,
+    IngredientFoodSave,
+    IngredientUnitOut,
+    IngredientUnitSave,
+    RecipeIngredient,
+    RegisteredParser,
+)
 from mealie.schema.recipe.recipe_nutrition import Nutrition
+from mealie.schema.recipe.recipe_organizers import (
+    CategoryDraft,
+    CategorySave,
+    TagDraft,
+    TagSave,
+    ToolDraft,
+    ToolSave,
+)
+from mealie.schema.recipe.recipe_timeline_events import RecipeTimelineEventCreate, TimelineEventType
+from mealie.schema.recipe.request_helpers import RecipeDuplicate
 from mealie.schema.response.pagination import PaginationQuery
 from mealie.schema.user import PrivateUser
+from mealie.schema.user.user import UserRatingSave
 from mealie.services.household_services.freezer import FreezerService
 from mealie.services.household_services.household_service import HouseholdService
 from mealie.services.household_services.shopping_lists import ShoppingListService
+from mealie.services.parser_services import get_parser
 from mealie.services.recipe.recipe_data_service import InvalidDomainError, NotAnImageError, RecipeDataService
 from mealie.services.recipe.recipe_service import RecipeService
+from mealie.services.scraper.scraped_extras import ScraperContext
+from mealie.services.scraper.scraper import create_from_html
 
 TOOL_SCOPES = {
     "get_profile": "profile:read",
@@ -57,6 +80,15 @@ TOOL_SCOPES = {
     "update_recipe": "recipes:write",
     "update_recipes": "recipes:write",
     "update_recipe_nutrition": "recipes:write",
+    "delete_recipes": "recipes:write",
+    "duplicate_recipe": "recipes:write",
+    "import_recipe_from_url": "recipes:write",
+    "set_recipe_last_made": "recipes:write",
+    "set_recipe_rating": "recipes:write",
+    "parse_ingredients": "recipes:read",
+    "list_recipe_organizers": "recipes:read",
+    "list_want_to_try": "recipes:read",
+    "set_recipes_want_to_try": "recipes:write",
     "create_recipe_image_upload": "recipes:write",
     "create_recipe_image_uploads": "recipes:write",
     "set_recipe_image_from_url": "recipes:write",
@@ -69,6 +101,8 @@ TOOL_SCOPES = {
     "add_meal_plan_entries": "mealplans:write",
     "update_meal_plan_entry": "mealplans:write",
     "update_meal_plan_entries": "mealplans:write",
+    "delete_meal_plan_entries": "mealplans:write",
+    "set_meal_plan_entry_cooked": "mealplans:write",
     "list_freezer_items": "freezer:read",
     "get_freezer_meal_options": "freezer:read",
     "add_freezer_item": "freezer:write",
@@ -95,6 +129,8 @@ TOOL_SCOPES = {
     "clear_checked_shopping_items": "shopping:write",
     "create_shopping_list": "shopping:write",
     "rename_shopping_list": "shopping:write",
+    "delete_shopping_list": "shopping:write",
+    "add_recipes_to_shopping_list": "shopping:write",
 }
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
@@ -225,16 +261,145 @@ def get_recipe(slug_or_id: str) -> dict:
 NutritionPatch = dict[str, str | int | float | None]
 
 
-class RecipeChange(BaseModel):
+class IngredientRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    slug_or_id: str
+    reference_id: str | None = Field(
+        None,
+        description=(
+            "Keep an existing ingredient row: its referenceId from get_recipe. Leave it out to add a new row. "
+            "Fields you leave out on a kept row keep their values."
+        ),
+    )
+    title: str | None = Field(
+        None, description="A section heading shown above this row, e.g. 'For the sauce'. An empty string removes it."
+    )
+    quantity: float | None = Field(None, ge=0, description="The amount. Use 0 for no amount.")
+    unit: str | None = Field(
+        None,
+        description=(
+            "A unit by name, abbreviation, or alias, e.g. 'cup' or 'tbsp'. It matches one of the group's units, "
+            "or a new unit is created. An empty string removes the unit."
+        ),
+    )
+    unit_id: str | None = Field(None, description="A unit ID from list_units, in place of unit.")
+    food: str | None = Field(
+        None,
+        description=(
+            "A food by name, plural name, or alias, e.g. 'flour'. It matches one of the group's foods, "
+            "or a new food is created. An empty string removes the food."
+        ),
+    )
+    food_id: str | None = Field(None, description="A food ID from list_foods, in place of food.")
+    note: str | None = Field(
+        None,
+        description=(
+            "Text after the food, e.g. 'finely chopped'. A row with only a note, e.g. '2 cups flour', "
+            "is shown as written. An empty string clears it."
+        ),
+    )
+    original_text: str | None = Field(None, description="The line as the source wrote it, e.g. '2 cups plain flour'.")
+
+
+class InstructionStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str | None = Field(
+        None,
+        description=(
+            "Keep an existing step: its id from get_recipe or from the last create or update result. Mealie gives "
+            "steps new ids each time a recipe is saved. Leave it out to add a new step."
+        ),
+    )
+    title: str | None = Field(None, description="A section heading shown above this step. An empty string removes it.")
+    summary: str | None = Field(None, description="A short summary of the step.")
+    text: str | None = Field(None, description="The step's text. Required for a new step.")
+    ingredient_reference_ids: list[str] | None = Field(
+        None, description="Link ingredient rows to this step by their referenceIds from get_recipe."
+    )
+    ingredient_numbers: list[int] | None = Field(
+        None,
+        description=(
+            "Link ingredient rows to this step by their 1-based position in the recipe's ingredient list after this "
+            "call, e.g. for rows that are new in this call. Given with ingredient_reference_ids, both are linked. "
+            "On a kept step, leave both out to keep its links."
+        ),
+    )
+    duration_seconds: int | None = Field(None, ge=0, description="A timer for the step, in seconds. 0 removes it.")
+
+
+class RecipeNoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = ""
+    text: str
+
+
+class RecipeSettingsChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    public: bool | None = None
+    show_nutrition: bool | None = None
+    show_assets: bool | None = None
+    landscape_view: bool | None = None
+    disable_comments: bool | None = None
+    locked: bool | None = None
+
+
+class RecipeFields(BaseModel):
+    """Every part of a recipe a user can edit on its page. Leave a field out to keep its value."""
+
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = None
     description: str | None = None
+    recipe_servings: float | None = Field(None, ge=0, description="How many servings the recipe makes. 0 clears it.")
+    recipe_yield_quantity: float | None = Field(None, ge=0, description="The yield amount, e.g. 24. 0 clears it.")
+    recipe_yield: str | None = Field(None, description="What the yield counts, e.g. 'cookies'.")
+    total_time_minutes: int | None = Field(None, ge=0, description="0 clears it.")
+    prep_time_minutes: int | None = Field(None, ge=0, description="0 clears it.")
+    perform_time_minutes: int | None = Field(None, ge=0, description="Cooking time. 0 clears it.")
+    org_url: str | None = Field(None, description="The recipe's source URL. An empty string clears it.")
+    tags: list[str] | None = Field(
+        None, description="Replace the recipe's tags with these names. A tag that does not exist is created."
+    )
+    categories: list[str] | None = Field(
+        None, description="Replace the recipe's categories with these names. A category that does not exist is created."
+    )
+    tools: list[str] | None = Field(
+        None, description="Replace the recipe's tools, e.g. 'Stand mixer'. A tool that does not exist is created."
+    )
+    ingredients: list[IngredientRow] | None = Field(
+        None,
+        description=(
+            "The recipe's whole ingredient list, in order. Rows with a reference_id are kept and changed, rows "
+            "without one are added, and existing rows you leave out are removed. An empty list removes every row."
+        ),
+    )
+    instructions: list[InstructionStep] | None = Field(
+        None,
+        description=(
+            "The recipe's whole list of steps, in order. Steps with an id are kept and changed, steps without one "
+            "are added, and existing steps you leave out are removed. An empty list removes every step."
+        ),
+    )
+    notes: list[RecipeNoteInput] | None = Field(None, description="Replace the recipe's notes.")
     nutrition: NutritionPatch | None = Field(
         None,
         description="Per-serving nutrition facts to change, e.g. {'calories': '420'}. Leave a fact out to keep it.",
     )
+    settings: RecipeSettingsChange | None = Field(None, description="Recipe settings to change.")
+
+    def has_changes(self) -> bool:
+        return any(getattr(self, field) is not None for field in RecipeFields.model_fields)
+
+
+class RecipeChange(RecipeFields):
+    slug_or_id: str
+
+
+class NewRecipe(RecipeFields):
+    name: str
 
 
 class RecipeImageUrl(BaseModel):
@@ -246,6 +411,12 @@ class RecipeImageUrl(BaseModel):
 
 MAX_IMAGE_BATCH = 20
 IMAGE_DOWNLOADS = 4
+ORGANIZER_FIELDS = {"tags": "tags", "categories": "recipe_category", "tools": "tools"}
+TIME_FIELDS = {
+    "total_time_minutes": "total_time",
+    "prep_time_minutes": "prep_time",
+    "perform_time_minutes": "perform_time",
+}
 
 
 def _recipe_name(name: str) -> str:
@@ -260,44 +431,372 @@ def _recipe_link(user: PrivateUser, slug: str) -> str:
     return f"{public_base_url()}/g/{user.group_slug}/r/{slug}"
 
 
+class _Names:
+    """Find the group's foods, units, and organizers by name, creating the ones that do not exist.
+
+    With dry=True nothing is created, so a whole call can be checked before it writes anything.
+    """
+
+    def __init__(self, user: PrivateUser, repos: AllRepositories, dry: bool) -> None:
+        self.user = user
+        self.repos = repos
+        self.dry = dry
+        self.created: dict[str, list[str]] = {}
+        self._foods: list[IngredientFoodOut] | None = None
+        self._units: list[IngredientUnitOut] | None = None
+        self._organizers: dict[str, list] = {}
+
+    def _note_created(self, kind: str, name: str) -> None:
+        self.created.setdefault(kind, []).append(name)
+
+    def food(self, name: str) -> dict | None:
+        if self._foods is None:
+            self._foods = self.repos.ingredient_foods.page_all(PaginationQuery(page=1, per_page=-1)).items
+        term = _normalize(name)
+        for food in self._foods:
+            if term in (_normalize(value) for value in _food_names(food)):
+                return food.model_dump()
+        if self.dry:
+            return None
+        created = self.repos.ingredient_foods.create(IngredientFoodSave(name=name.strip(), group_id=self.user.group_id))
+        self._foods.append(created)
+        self._note_created("foods", created.name)
+        return created.model_dump()
+
+    def unit(self, name: str) -> dict | None:
+        if self._units is None:
+            self._units = self.repos.ingredient_units.page_all(PaginationQuery(page=1, per_page=-1)).items
+        term = _normalize(name)
+        for unit in self._units:
+            if term in (_normalize(value) for value in _unit_names(unit)):
+                return unit.model_dump()
+        if self.dry:
+            return None
+        created = self.repos.ingredient_units.create(IngredientUnitSave(name=name.strip(), group_id=self.user.group_id))
+        self._units.append(created)
+        self._note_created("units", created.name)
+        return created.model_dump()
+
+    def organizers(self, kind: str, names: list[str]) -> list[dict]:
+        repo = {"tags": self.repos.tags, "categories": self.repos.categories, "tools": self.repos.tools}[kind]
+        if kind not in self._organizers:
+            self._organizers[kind] = repo.page_all(PaginationQuery(page=1, per_page=-1)).items
+        known = self._organizers[kind]
+        found: list[dict] = []
+        seen: set[str] = set()
+        for name in names:
+            term = _normalize(name)
+            if not term or len(name) > 250:
+                raise ValueError(f"Each of {kind} must be 1 to 250 characters")
+            match = next((item for item in known if term in (_normalize(item.name), _normalize(item.slug))), None)
+            if match is None:
+                if self.dry:
+                    continue
+                save = {
+                    "tags": TagSave,
+                    "categories": CategorySave,
+                    "tools": ToolSave,
+                }[kind](name=name.strip(), group_id=self.user.group_id)
+                match = repo.create(save)
+                known.append(match)
+                self._note_created(kind, match.name)
+            if str(match.id) not in seen:
+                seen.add(str(match.id))
+                found.append(match.model_dump())
+        return found
+
+
+def _apply_ingredients(data: dict, rows: list[IngredientRow], repos: AllRepositories, names: _Names) -> None:
+    existing = {UUID(str(row["reference_id"])): row for row in data["recipe_ingredient"]}
+    result: list[dict] = []
+    seen: set[UUID] = set()
+    for position, change in enumerate(rows, start=1):
+        label = change.reference_id or f"new row {position}"
+        if change.unit is not None and change.unit_id is not None:
+            raise ValueError(f"Give unit or unit_id, not both, for ingredient {label}")
+        if change.food is not None and change.food_id is not None:
+            raise ValueError(f"Give food or food_id, not both, for ingredient {label}")
+        if change.reference_id:
+            reference_id = _uuid(change.reference_id, "reference_id")
+            if reference_id in seen:
+                raise ValueError(f"Each ingredient row may occur only once in one call: {change.reference_id}")
+            if reference_id not in existing:
+                raise ValueError(f"Ingredient not found on this recipe: {change.reference_id}")
+            row = dict(existing[reference_id])
+            changes_text = any(
+                value is not None
+                for value in (change.quantity, change.unit, change.unit_id, change.food, change.food_id, change.note)
+            )
+            if changes_text and not row.get("original_text") and change.original_text is None:
+                row["original_text"] = _ingredient_text(row)
+        else:
+            if not any(
+                (value or "").strip() for value in (change.note, change.food, change.food_id, change.original_text)
+            ):
+                raise ValueError(f"Ingredient {label} needs a food or a note")
+            reference_id = uuid4()
+            row = {
+                "reference_id": reference_id,
+                "quantity": 0,
+                "unit": None,
+                "food": None,
+                "note": "",
+                "title": None,
+                "original_text": None,
+            }
+        seen.add(reference_id)
+        if change.title is not None:
+            row["title"] = change.title or None
+        if change.quantity is not None:
+            row["quantity"] = change.quantity
+        if change.unit_id is not None:
+            row["unit"] = _unit(repos, change.unit_id).model_dump() if change.unit_id else None
+        if change.unit is not None:
+            row["unit"] = names.unit(change.unit) if change.unit.strip() else None
+        if change.food_id is not None:
+            row["food"] = _food(repos, change.food_id).model_dump() if change.food_id else None
+        if change.food is not None:
+            row["food"] = names.food(change.food) if change.food.strip() else None
+        if change.note is not None:
+            row["note"] = change.note
+        if change.original_text is not None:
+            row["original_text"] = change.original_text or None
+        if not row.get("food") and not row.get("unit") and not (row.get("note") or "").strip():
+            # A new row named only by original text is shown as written.
+            row["note"] = row.get("original_text") or ""
+        row["display"] = ""
+        result.append(row)
+    data["recipe_ingredient"] = result
+
+
+def _apply_instructions(data: dict, steps: list[InstructionStep]) -> None:
+    existing = {UUID(str(step["id"])): step for step in data["recipe_instructions"] if step.get("id")}
+    ingredient_ids = [UUID(str(row["reference_id"])) for row in data["recipe_ingredient"]]
+    result: list[dict] = []
+    seen: set[UUID] = set()
+    for position, change in enumerate(steps, start=1):
+        if change.id:
+            step_id = _uuid(change.id, "step id")
+            if step_id in seen:
+                raise ValueError(f"Each step may occur only once in one call: {change.id}")
+            if step_id not in existing:
+                raise ValueError(f"Step not found on this recipe: {change.id}")
+            step = dict(existing[step_id])
+        else:
+            if not (change.text or "").strip():
+                raise ValueError(f"New step {position} needs text")
+            step_id = uuid4()
+            step = {
+                "id": step_id,
+                "title": "",
+                "summary": "",
+                "text": "",
+                "ingredient_references": [],
+                "note_references": [],
+            }
+        seen.add(step_id)
+        if change.text is not None:
+            if not change.text.strip():
+                raise ValueError(f"Step {position} needs text")
+            step["text"] = change.text
+        if change.title is not None:
+            step["title"] = change.title
+        if change.summary is not None:
+            step["summary"] = change.summary
+        if change.duration_seconds is not None:
+            step["duration_seconds"] = change.duration_seconds or None
+        if change.ingredient_reference_ids is not None or change.ingredient_numbers is not None:
+            linked: list[UUID] = []
+            for raw in change.ingredient_reference_ids or []:
+                reference_id = _uuid(raw, "ingredient reference id")
+                if reference_id not in ingredient_ids:
+                    raise ValueError(f"Step {position} links an ingredient that is not on the recipe: {raw}")
+                linked.append(reference_id)
+            for number in change.ingredient_numbers or []:
+                if not 1 <= number <= len(ingredient_ids):
+                    raise ValueError(
+                        f"Step {position} links ingredient {number}, but the recipe has {len(ingredient_ids)}"
+                    )
+                linked.append(ingredient_ids[number - 1])
+            step["ingredient_references"] = [{"reference_id": ref} for ref in dict.fromkeys(linked)]
+        result.append(step)
+    data["recipe_instructions"] = result
+
+
+def _apply_fields(data: dict, fields: RecipeFields, repos: AllRepositories, names: _Names) -> None:
+    """Write the fields that are set onto a recipe's data, as RecipeDraft reads it."""
+    if fields.name is not None:
+        data["name"] = _recipe_name(fields.name)
+    if fields.description is not None:
+        data["description"] = fields.description
+    if fields.recipe_servings is not None:
+        data["recipe_servings"] = fields.recipe_servings
+    if fields.recipe_yield_quantity is not None:
+        data["recipe_yield_quantity"] = fields.recipe_yield_quantity
+    if fields.recipe_yield is not None:
+        data["recipe_yield"] = fields.recipe_yield or None
+    for field, target in TIME_FIELDS.items():
+        minutes = getattr(fields, field)
+        if minutes is not None:
+            # The page shows the seconds when they are set, so drop the free-text time with them.
+            data[f"{target}_seconds"] = minutes * 60 or None
+            data[target] = None
+    if fields.org_url is not None:
+        data["org_url"] = fields.org_url or None
+    for field, target in ORGANIZER_FIELDS.items():
+        values = getattr(fields, field)
+        if values is not None:
+            data[target] = names.organizers(field, values)
+    if fields.ingredients is not None:
+        _apply_ingredients(data, fields.ingredients, repos, names)
+    if fields.instructions is not None:
+        _apply_instructions(data, fields.instructions)
+    if fields.notes is not None:
+        data["notes"] = [{"title": note.title, "text": note.text} for note in fields.notes]
+    if fields.nutrition is not None:
+        current = data.get("nutrition") or {}
+        patch = Nutrition.model_validate(fields.nutrition).model_dump(by_alias=False, exclude_unset=True)
+        data["nutrition"] = Nutrition.model_validate({**current, **patch}).model_dump(by_alias=False)
+    if fields.settings is not None:
+        data["settings"] = {**(data.get("settings") or {}), **fields.settings.model_dump(exclude_none=True)}
+
+
+def _recipe_result(user: PrivateUser, recipe: Any) -> dict:
+    return {
+        "id": str(recipe.id),
+        "slug": recipe.slug,
+        "name": recipe.name,
+        "url": _recipe_link(user, recipe.slug),
+        "ingredients": [_ingredient_summary(row) for row in recipe.recipe_ingredient],
+        "instructions": [
+            {
+                "id": str(step.id),
+                "title": step.title,
+                "text": step.text,
+                "ingredientReferenceIds": [str(ref.reference_id) for ref in step.ingredient_references],
+            }
+            for step in recipe.recipe_instructions
+        ],
+        "tags": [tag.name for tag in recipe.tags],
+        "categories": [category.name for category in recipe.recipe_category],
+        "tools": [tool.name for tool in recipe.tools],
+        "nutrition": recipe.nutrition.model_dump(by_alias=True) if recipe.nutrition else None,
+    }
+
+
+def _plan_edits(
+    edits: list[tuple[RecipeOut, RecipeFields]], user: PrivateUser, repos: AllRepositories
+) -> tuple[list[tuple[str, RecipeDraft]], dict[str, list[str]]]:
+    """Check every edit without writing, then build the drafts, creating foods, units, and organizers by name."""
+    for recipe, fields in edits:
+        _apply_fields(recipe.model_dump(), fields, repos, _Names(user, repos, dry=True))
+    names = _Names(user, repos, dry=False)
+    drafts = []
+    for recipe, fields in edits:
+        data = recipe.model_dump()
+        _apply_fields(data, fields, repos, names)
+        drafts.append((recipe.slug, RecipeDraft.model_validate(data)))
+    return drafts, names.created
+
+
+RECIPE_FIELDS_HELP = (
+    "Every field is optional: name, description, servings and yield, times in minutes, source URL, tags, "
+    "categories, tools, the full ingredient list, the full list of steps with the ingredients each step uses, "
+    "notes, nutrition, and settings. Foods, units, tags, categories, and tools are given by name; a name that "
+    "matches nothing in the group is created."
+)
+
+
 @mcp.tool(
     description=(
-        "Create one or more new recipes by name in the connected household in one call. "
-        "The call checks all names before it creates any."
+        "Create one or more recipes in the connected household in one call, each with as much content as you have. "
+        "Give `recipes` for full recipes, or `names` for empty recipes to fill in later with update_recipe. "
+        + RECIPE_FIELDS_HELP
+        + " The call creates every recipe or, if one is not valid, none."
     ),
     annotations=WRITE,
     meta=_tool_meta("create_recipes"),
 )
-def create_recipes(names: list[str]) -> dict:
-    return {"created": _create_recipes(names)}
-
-
-@mcp.tool(
-    description="Create a new recipe in the connected household. To create several, use create_recipes.",
-    annotations=WRITE,
-    meta=_tool_meta("create_recipe"),
-)
-def create_recipe(name: str) -> dict:
-    return _create_recipes([name])[0]
-
-
-def _create_recipes(names: list[str]) -> list[dict]:
-    _check_batch(names, "recipe")
-    cleaned = [_recipe_name(name) for name in names]
-    with _context("recipes:write") as (user, repos, household):
-        service = RecipeService(repos, user, household, get_locale_provider("en-US"))
-        created = [service.create_one(RecipeCreate(name=name)) for name in cleaned]
-        logger.info("MCP create_recipes by user %s (%d recipes)", user.id, len(created))
-        return [
-            {"id": str(recipe.id), "slug": recipe.slug, "name": recipe.name, "url": _recipe_link(user, recipe.slug)}
-            for recipe in created
-        ]
+def create_recipes(names: list[str] | None = None, recipes: list[NewRecipe] | None = None) -> dict:
+    planned = [NewRecipe(name=name) for name in names or []] + list(recipes or [])
+    return {"created": _create_recipes(planned)}
 
 
 @mcp.tool(
     description=(
-        "Change the name, description, or per-serving nutrition of one or more recipes the connected user may edit, "
-        "in one call. Leave a field out to keep its value. The call checks all recipes before it changes any."
+        "Create a recipe in the connected household, with its ingredients, steps, and other content. "
+        + RECIPE_FIELDS_HELP
+        + " To import a recipe from a web page, use import_recipe_from_url. To create several, use create_recipes."
+    ),
+    annotations=WRITE,
+    meta=_tool_meta("create_recipe"),
+)
+def create_recipe(
+    name: str,
+    description: str | None = None,
+    recipe_servings: float | None = None,
+    recipe_yield_quantity: float | None = None,
+    recipe_yield: str | None = None,
+    total_time_minutes: int | None = None,
+    prep_time_minutes: int | None = None,
+    perform_time_minutes: int | None = None,
+    org_url: str | None = None,
+    tags: list[str] | None = None,
+    categories: list[str] | None = None,
+    tools: list[str] | None = None,
+    ingredients: list[IngredientRow] | None = None,
+    instructions: list[InstructionStep] | None = None,
+    notes: list[RecipeNoteInput] | None = None,
+    nutrition: NutritionPatch | None = None,
+    settings: RecipeSettingsChange | None = None,
+) -> dict:
+    fields = {key: value for key, value in locals().items() if value is not None}
+    return _create_recipes([NewRecipe.model_validate(fields)])[0]
+
+
+def _create_recipes(recipes: list[NewRecipe]) -> list[dict]:
+    _check_batch(recipes, "recipe")
+    for recipe in recipes:
+        _recipe_name(recipe.name)
+    with _context("recipes:write") as (user, repos, household):
+        service = RecipeService(repos, user, household, get_locale_provider("en-US"))
+        # A blank recipe stands in for each new one so the whole call can be checked before anything is written.
+        blank = RecipeOut.model_validate(
+            {
+                "id": uuid4(),
+                "user_id": user.id,
+                "household_id": user.household_id,
+                "group_id": user.group_id,
+                "name": "check",
+                "slug": "check",
+            }
+        )
+        for recipe in recipes:
+            _apply_fields(blank.model_dump(), recipe, repos, _Names(user, repos, dry=True))
+        created: list[RecipeOut] = []
+        try:
+            for recipe in recipes:
+                new = service.create_one(RecipeCreate(name=_recipe_name(recipe.name)))
+                created.append(new)
+            edits: list[tuple[RecipeOut, RecipeFields]] = [
+                (new, recipe.model_copy(update={"name": None})) for new, recipe in zip(created, recipes, strict=True)
+            ]
+            drafts, _ = _plan_edits(edits, user, repos)
+            results = [service.update_one(slug, draft) for slug, draft in drafts]
+        except Exception:
+            for new in created:
+                service.delete_one(new.slug)
+            raise
+        logger.info("MCP create_recipes by user %s (%d recipes)", user.id, len(results))
+        return [_recipe_result(user, recipe) for recipe in results]
+
+
+@mcp.tool(
+    description=(
+        "Change any part of one or more recipes the connected user may edit, in one call. "
+        + RECIPE_FIELDS_HELP
+        + " Leave a field out to keep its value. `ingredients` and `instructions` are the whole list: keep a row or "
+        "step by giving its referenceId or id from get_recipe. The call checks all recipes before it changes any."
     ),
     annotations=UPDATE,
     meta=_tool_meta("update_recipes"),
@@ -308,8 +807,12 @@ def update_recipes(recipes: list[RecipeChange]) -> dict:
 
 @mcp.tool(
     description=(
-        "Change a recipe's name, description, or nutrition where the connected user may edit it. "
-        "To change several recipes, use update_recipes."
+        "Change any part of a recipe the connected user may edit: name, description, servings, yield, times, source "
+        "URL, tags, categories, tools, ingredients, steps, notes, nutrition, or settings. Leave a field out to keep "
+        "its value. `ingredients` and `instructions` replace the whole list: read the recipe with get_recipe first "
+        "and give each row's referenceId and each step's id to keep it. Rows and steps without one are added. "
+        "Foods, units, tags, categories, and tools are given by name; a name that matches nothing in the group is "
+        "created. To change several recipes, use update_recipes."
     ),
     annotations=UPDATE,
     meta=_tool_meta("update_recipe"),
@@ -318,10 +821,24 @@ def update_recipe(
     slug_or_id: str,
     name: str | None = None,
     description: str | None = None,
+    recipe_servings: float | None = None,
+    recipe_yield_quantity: float | None = None,
+    recipe_yield: str | None = None,
+    total_time_minutes: int | None = None,
+    prep_time_minutes: int | None = None,
+    perform_time_minutes: int | None = None,
+    org_url: str | None = None,
+    tags: list[str] | None = None,
+    categories: list[str] | None = None,
+    tools: list[str] | None = None,
+    ingredients: list[IngredientRow] | None = None,
+    instructions: list[InstructionStep] | None = None,
+    notes: list[RecipeNoteInput] | None = None,
     nutrition: NutritionPatch | None = None,
+    settings: RecipeSettingsChange | None = None,
 ) -> dict:
-    change = RecipeChange(slug_or_id=slug_or_id, name=name, description=description, nutrition=nutrition)
-    return _update_recipes([change])[0]
+    fields = {key: value for key, value in locals().items() if value is not None}
+    return _update_recipes([RecipeChange.model_validate(fields)])[0]
 
 
 @mcp.tool(
@@ -370,42 +887,245 @@ def update_recipe_nutrition(
 def _update_recipes(changes: list[RecipeChange]) -> list[dict]:
     _check_batch(changes, "recipe")
     for change in changes:
-        if change.name is None and change.description is None and change.nutrition is None:
-            raise ValueError(f"Provide a name, description, or nutrition for {change.slug_or_id}")
-        if change.name is not None:
-            _recipe_name(change.name)
+        if not change.has_changes():
+            raise ValueError(f"Provide at least one change for {change.slug_or_id}")
     with _context("recipes:write") as (user, repos, household):
         service = RecipeService(repos, user, household, get_locale_provider("en-US"))
-        planned: dict[UUID, tuple[str, RecipeDraft]] = {}
+        edits: list[tuple[RecipeOut, RecipeFields]] = []
+        seen: set[UUID] = set()
         for change in changes:
             existing = service.get_one(change.slug_or_id)
             if not repos.recipes.get_one(existing.id, "id"):
                 raise ValueError(f"Recipe not found in this household: {change.slug_or_id}")
-            if existing.id in planned:
+            if existing.id in seen:
                 raise ValueError(f"Each recipe may occur only once in one call: {change.slug_or_id}")
-            fields: dict[str, object] = {}
-            if change.name is not None:
-                fields["name"] = _recipe_name(change.name)
-            if change.description is not None:
-                fields["description"] = change.description
-            if change.nutrition is not None:
-                current = existing.nutrition.model_dump(by_alias=False) if existing.nutrition else {}
-                patch = Nutrition.model_validate(change.nutrition).model_dump(by_alias=False, exclude_unset=True)
-                fields["nutrition"] = Nutrition.model_validate({**current, **patch})
-            planned[existing.id] = (existing.slug, RecipeDraft.model_validate({**existing.model_dump(), **fields}))
-        if not service.can_update([slug for slug, _ in planned.values()]):
+            seen.add(existing.id)
+            edits.append((existing, change))
+        if not service.can_update([recipe.slug for recipe, _ in edits]):
             raise PermissionError("You do not have permission to edit every recipe in this call")
-        updated = [service.update_one(slug, draft) for slug, draft in planned.values()]
+        drafts, created = _plan_edits(edits, user, repos)
+        updated = [service.update_one(slug, draft) for slug, draft in drafts]
         logger.info("MCP update_recipes by user %s (%d recipes)", user.id, len(updated))
-        return [
-            {
-                "id": str(recipe.id),
-                "slug": recipe.slug,
-                "name": recipe.name,
-                "nutrition": recipe.nutrition.model_dump(by_alias=True) if recipe.nutrition else None,
-            }
-            for recipe in updated
-        ]
+        results = [_recipe_result(user, recipe) for recipe in updated]
+        if created:
+            for result in results:
+                result["createdInGroup"] = created
+        return results
+
+
+@mcp.tool(
+    description=(
+        "Delete one or more recipes the connected user may delete, in one call. This cannot be undone. "
+        "The call deletes every recipe or, if one is not found or not allowed, none."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("delete_recipes"),
+)
+def delete_recipes(slugs_or_ids: list[str]) -> dict:
+    _check_batch(slugs_or_ids, "recipe")
+    with _context("recipes:write") as (user, repos, household):
+        service = RecipeService(repos, user, household, get_locale_provider("en-US"))
+        slugs: list[str] = []
+        for slug_or_id in slugs_or_ids:
+            existing = service.get_one(slug_or_id)
+            if not repos.recipes.get_one(existing.id, "id"):
+                raise ValueError(f"Recipe not found in this household: {slug_or_id}")
+            if existing.slug in slugs:
+                raise ValueError(f"Each recipe may occur only once in one call: {slug_or_id}")
+            slugs.append(existing.slug)
+        deleted = service.delete_many(slugs)
+        logger.info("MCP delete_recipes by user %s (%d recipes)", user.id, len(deleted))
+        return {"deleted": [{"id": str(recipe.id), "slug": recipe.slug, "name": recipe.name} for recipe in deleted]}
+
+
+@mcp.tool(
+    description="Copy a recipe in the connected household, with all its content, under a new name.",
+    annotations=WRITE,
+    meta=_tool_meta("duplicate_recipe"),
+)
+def duplicate_recipe(slug_or_id: str, name: str | None = None) -> dict:
+    with _context("recipes:write") as (user, repos, household):
+        service = RecipeService(repos, user, household, get_locale_provider("en-US"))
+        existing = service.get_one(slug_or_id)
+        if not repos.recipes.get_one(existing.id, "id"):
+            raise ValueError("Recipe not found in this household")
+        copy = service.duplicate_one(existing.slug, RecipeDuplicate(name=_recipe_name(name) if name else None))
+        logger.info("MCP duplicate_recipe by user %s", user.id)
+        return {"id": str(copy.id), "slug": copy.slug, "name": copy.name, "url": _recipe_link(user, copy.slug)}
+
+
+@mcp.tool(
+    description=(
+        "Import a recipe from a web page into the connected household, as Mealie's 'Import from URL' does. "
+        "Returns the new recipe; read it with get_recipe and change it with update_recipe."
+    ),
+    annotations=WRITE,
+    meta=_tool_meta("import_recipe_from_url"),
+)
+async def import_recipe_from_url(url: str, include_tags: bool = False, include_categories: bool = False) -> dict:
+    with _context("recipes:write") as (user, repos, household):
+        translator = get_locale_provider("en-US")
+        try:
+            draft, extras = await create_from_html(
+                url, repos, translator, include_tags=include_tags, include_categories=include_categories
+            )
+        except HTTPException as e:
+            raise ValueError(f"Mealie could not read a recipe from {url}") from e
+        if extras:
+            context = ScraperContext(repos)
+            if include_tags:
+                draft.tags = [TagDraft.model_validate(tag) for tag in extras.use_tags(context)]
+            if include_categories:
+                draft.recipe_category = [CategoryDraft.model_validate(item) for item in extras.use_categories(context)]
+            draft.tools = [ToolDraft.model_validate(tool) for tool in extras.use_tools(context)]
+        recipe = RecipeService(repos, user, household, translator).create_one(draft)
+        logger.info("MCP import_recipe_from_url by user %s", user.id)
+        return {"id": str(recipe.id), "slug": recipe.slug, "name": recipe.name, "url": _recipe_link(user, recipe.slug)}
+
+
+@mcp.tool(
+    description=(
+        "Record when the connected household last made a recipe. Leave `made_at` out to use now; "
+        "set `clear` to remove the date."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("set_recipe_last_made"),
+)
+def set_recipe_last_made(slug_or_id: str, made_at: datetime | None = None, clear: bool = False) -> dict:
+    with _context("recipes:write") as (user, repos, household):
+        service = RecipeService(repos, user, household, get_locale_provider("en-US"))
+        existing = service.get_one(slug_or_id)
+        timestamp = None if clear else (made_at or datetime.now(UTC))
+        service.update_last_made(existing.id, timestamp)
+        logger.info("MCP set_recipe_last_made by user %s", user.id)
+        return {"slug": existing.slug, "lastMade": timestamp.isoformat() if timestamp else None}
+
+
+@mcp.tool(
+    description="Set the connected user's own star rating (0 to 5) or favorite mark on a recipe.",
+    annotations=UPDATE,
+    meta=_tool_meta("set_recipe_rating"),
+)
+def set_recipe_rating(slug_or_id: str, rating: float | None = None, is_favorite: bool | None = None) -> dict:
+    if rating is None and is_favorite is None:
+        raise ValueError("Provide a rating or is_favorite")
+    if rating is not None and not 0 <= rating <= 5:
+        raise ValueError("rating must be between 0 and 5")
+    with _context("recipes:write") as (user, repos, household):
+        recipe = RecipeService(repos, user, household, get_locale_provider("en-US")).get_one(slug_or_id)
+        current = repos.user_ratings.get_by_user_and_recipe(user.id, recipe.id)
+        if current is None:
+            current = repos.user_ratings.create(
+                UserRatingSave(user_id=user.id, recipe_id=recipe.id, rating=rating, is_favorite=bool(is_favorite))
+            )
+        else:
+            if rating is not None:
+                current.rating = rating
+            if is_favorite is not None:
+                current.is_favorite = is_favorite
+            current = repos.user_ratings.update(current.id, current)
+        logger.info("MCP set_recipe_rating by user %s", user.id)
+        return {"slug": recipe.slug, "rating": current.rating, "isFavorite": current.is_favorite}
+
+
+@mcp.tool(
+    description=(
+        "Parse ingredient lines such as '2 cups plain flour, sifted' into quantity, unit, food, and note, "
+        "as Mealie's ingredient parser does. Foods and units that match the group's are returned with their IDs. "
+        "Nothing is saved; pass the rows to update_recipe or create_recipe."
+    ),
+    annotations=READ,
+    meta=_tool_meta("parse_ingredients"),
+)
+async def parse_ingredients(lines: list[str], parser: Literal["nlp", "brute"] = "nlp") -> dict:
+    _check_batch(lines, "line")
+    with _context("recipes:read") as (user, repos, _):
+        ingredient_parser = get_parser(
+            RegisteredParser(parser), user.group_id, repos.session, get_locale_provider("en-US")
+        )
+        parsed = await ingredient_parser.parse(lines)
+        rows = []
+        for line, item in zip(lines, parsed, strict=True):
+            ingredient = item.ingredient
+            rows.append(
+                {
+                    "input": line,
+                    "quantity": ingredient.quantity,
+                    "unit": ingredient.unit.name if ingredient.unit else None,
+                    "unitId": str(ingredient.unit.id) if getattr(ingredient.unit, "id", None) else None,
+                    "food": ingredient.food.name if ingredient.food else None,
+                    "foodId": str(ingredient.food.id) if getattr(ingredient.food, "id", None) else None,
+                    "note": ingredient.note,
+                    "confidence": item.confidence.average,
+                }
+            )
+        return {"ingredients": rows}
+
+
+@mcp.tool(
+    description="List the recipes on the connected household's Want to Try Soon list.",
+    annotations=READ,
+    meta=_tool_meta("list_want_to_try"),
+)
+def list_want_to_try() -> dict:
+    with _context("recipes:read") as (user, repos, _):
+        queued = HouseholdService(user.group_id, user.household_id, repos).get_want_to_try()
+        group_recipes = get_repositories(repos.session, group_id=user.group_id, household_id=None).recipes
+        items = []
+        for entry in queued:
+            recipe = group_recipes.get_one(entry.recipe_id, "id")
+            if recipe:
+                items.append(
+                    {
+                        "id": str(recipe.id),
+                        "slug": recipe.slug,
+                        "name": recipe.name,
+                        "url": _recipe_link(user, recipe.slug),
+                    }
+                )
+        return {"items": items}
+
+
+@mcp.tool(
+    description=(
+        "Add one or more recipes to the connected household's Want to Try Soon list, or take them off it "
+        "with want_to_try false."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("set_recipes_want_to_try"),
+)
+def set_recipes_want_to_try(slugs_or_ids: list[str], want_to_try: bool = True) -> dict:
+    _check_batch(slugs_or_ids, "recipe")
+    with _context("recipes:write") as (user, repos, household):
+        recipes = RecipeService(repos, user, household, get_locale_provider("en-US"))
+        found = [recipes.get_one(slug_or_id) for slug_or_id in slugs_or_ids]
+        service = HouseholdService(user.group_id, user.household_id, repos)
+        for recipe in found:
+            service.set_want_to_try(recipe.id, want_to_try)
+        logger.info("MCP set_recipes_want_to_try by user %s (%d recipes)", user.id, len(found))
+        return {"updated": [{"slug": recipe.slug, "wantToTry": want_to_try} for recipe in found]}
+
+
+@mcp.tool(
+    description=(
+        "List the group's recipe tags, categories, or tools, optionally filtered by a name fragment. "
+        "update_recipe takes these by name."
+    ),
+    annotations=READ,
+    meta=_tool_meta("list_recipe_organizers"),
+)
+def list_recipe_organizers(kind: Literal["tags", "categories", "tools"], search: str = "") -> dict:
+    with _context("recipes:read") as (_, repos, __):
+        repo = {"tags": repos.tags, "categories": repos.categories, "tools": repos.tools}[kind]
+        items = repo.page_all(PaginationQuery(page=1, per_page=-1, order_by="name")).items
+        term = _normalize(search)
+        return {
+            "items": [
+                {"id": str(item.id), "name": item.name, "slug": item.slug}
+                for item in items
+                if not term or term in _normalize(item.name)
+            ]
+        }
 
 
 def _editable_recipes(slugs_or_ids: list[str]) -> list[tuple[str, UUID]]:
@@ -947,6 +1667,59 @@ def _update_meal_plan_entries(entries: list[MealPlanEntryChange]) -> list[PlanEn
 
 @mcp.tool(
     description=(
+        "Remove one or more entries from the connected household's meal plan in one call. "
+        "The call removes every entry or, if one is not found, none."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("delete_meal_plan_entries"),
+)
+def delete_meal_plan_entries(entry_ids: list[int]) -> dict:
+    _check_batch(entry_ids, "entry")
+    if len(set(entry_ids)) != len(entry_ids):
+        raise ValueError("Each entry_id may occur only once in one call")
+    with _context("mealplans:write") as (user, repos, __):
+        for entry_id in entry_ids:
+            if not repos.meals.get_one(entry_id):
+                raise ValueError(f"Meal plan entry not found: {entry_id}")
+        deleted = [repos.meals.delete(entry_id) for entry_id in entry_ids]
+        logger.info("MCP delete_meal_plan_entries by user %s (%d entries)", user.id, len(deleted))
+        return {"deleted": [_meal_summary(item) for item in deleted]}
+
+
+@mcp.tool(
+    description=(
+        "Mark a meal plan entry as cooked, or not cooked, as the meal plan page does. Marking it cooked takes its "
+        "recipe off the household's Want to Try Soon list, and a note is saved to the recipe's timeline."
+    ),
+    annotations=UPDATE,
+    meta=_tool_meta("set_meal_plan_entry_cooked"),
+)
+def set_meal_plan_entry_cooked(entry_id: int, cooked: bool = True, note: str = "") -> dict:
+    with _context("mealplans:write") as (user, repos, __):
+        existing = repos.meals.get_one(entry_id)
+        if not existing:
+            raise ValueError(f"Meal plan entry not found: {entry_id}")
+        timeline_event_id = existing.timeline_event_id
+        if cooked and existing.recipe_id:
+            HouseholdService(user.group_id, user.household_id, repos).set_want_to_try(existing.recipe_id, False)
+            if note.strip():
+                event = repos.recipe_timeline_events.create(
+                    RecipeTimelineEventCreate(
+                        recipe_id=existing.recipe_id,
+                        user_id=user.id,
+                        subject=f"Cooked {existing.recipe.name if existing.recipe else existing.title}",
+                        message=note.strip(),
+                        event_type=TimelineEventType.info,
+                    )
+                )
+                timeline_event_id = event.id
+        updated = repos.meals.patch(entry_id, {"cooked": cooked, "timeline_event_id": timeline_event_id})
+        logger.info("MCP set_meal_plan_entry_cooked by user %s", user.id)
+        return {**_meal_summary(updated), "cooked": updated.cooked}
+
+
+@mcp.tool(
+    description=(
         "List packages and batches in the connected household's freezers, including their named locations, "
         "amounts, and any planned cook and pull dates. Optionally filter by name or an exact location."
     ),
@@ -1469,3 +2242,51 @@ def rename_shopping_list(list_id: str, name: str) -> dict:
         updated = repos.group_shopping_lists.patch(shopping_list.id, {"name": list_name})
         logger.info("MCP rename_shopping_list by user %s", user.id)
         return {"id": str(updated.id), "name": updated.name}
+
+
+@mcp.tool(
+    description="Delete a household shopping list and all its items. This cannot be undone.",
+    annotations=UPDATE,
+    meta=_tool_meta("delete_shopping_list"),
+)
+def delete_shopping_list(list_id: str) -> dict:
+    with _context("shopping:write") as (user, repos, __):
+        shopping_list = _shopping_list(repos, list_id)
+        repos.group_shopping_lists.delete(shopping_list.id)
+        logger.info("MCP delete_shopping_list by user %s", user.id)
+        return {"deleted": {"id": str(shopping_list.id), "name": shopping_list.name}}
+
+
+class ShoppingRecipeAdd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipe_id: str = Field(description="A recipe ID from search_recipes.")
+    scale: float = Field(
+        1, gt=0, description="How many times the recipe's ingredients to add, e.g. 2 for a double batch."
+    )
+
+
+@mcp.tool(
+    description=(
+        "Add the ingredients of one or more recipes to a household shopping list, as the recipe page's "
+        "'Add to shopping list' does. Ingredients that match items already on the list are merged into them."
+    ),
+    annotations=WRITE,
+    meta=_tool_meta("add_recipes_to_shopping_list"),
+)
+def add_recipes_to_shopping_list(list_id: str, recipes: list[ShoppingRecipeAdd]) -> dict:
+    _check_batch(recipes, "recipe")
+    with _context("shopping:write") as (user, repos, __):
+        shopping_list = _shopping_list(repos, list_id)
+        group_recipes = get_repositories(repos.session, group_id=user.group_id, household_id=None).recipes
+        params = []
+        for recipe in recipes:
+            recipe_uuid = _uuid(recipe.recipe_id, "recipe_id")
+            if not group_recipes.get_one(recipe_uuid, "id"):
+                raise ValueError(f"Recipe not found: {recipe.recipe_id}")
+            params.append(
+                ShoppingListAddRecipeParamsBulk(recipe_id=recipe_uuid, recipe_increment_quantity=recipe.scale)
+            )
+        _, changes = ShoppingListService(repos).add_recipe_ingredients_to_list(shopping_list.id, params)
+        logger.info("MCP add_recipes_to_shopping_list by user %s (%d recipes)", user.id, len(params))
+        return _shopping_changes(changes)
