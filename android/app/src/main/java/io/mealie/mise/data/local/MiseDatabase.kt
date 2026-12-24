@@ -1,5 +1,6 @@
 package io.mealie.mise.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -10,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
 
@@ -52,7 +55,13 @@ data class CachedShoppingItemEntity(
     val storeName: String,
     val display: String,
     val checked: Boolean,
+    /** Local edits the server has not seen yet (create, check, move or delete). */
     val pendingSync: Boolean = false,
+    /** Made on this device and maybe not on the server yet; [id] is the id the server will be asked to use. */
+    @ColumnInfo(defaultValue = "0") val pendingCreate: Boolean = false,
+    /** Deleted on this device; hidden from the UI and removed once the server delete goes through. */
+    @ColumnInfo(defaultValue = "0") val pendingDelete: Boolean = false,
+    val foodId: String? = null,
 )
 
 @Entity(tableName = "cached_meal_plans")
@@ -140,11 +149,17 @@ interface MiseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertShoppingLists(lists: List<CachedShoppingListEntity>)
 
-    @Query("SELECT * FROM cached_shopping_items ORDER BY checked ASC, storeName ASC, display ASC")
+    @Query("SELECT * FROM cached_shopping_items WHERE pendingDelete = 0 ORDER BY checked ASC, storeName ASC, display ASC")
     fun observeShoppingItems(): Flow<List<CachedShoppingItemEntity>>
 
     @Query("SELECT * FROM cached_shopping_items WHERE pendingSync = 1")
     suspend fun getPendingShoppingItems(): List<CachedShoppingItemEntity>
+
+    @Query("SELECT * FROM cached_shopping_items WHERE id = :id LIMIT 1")
+    suspend fun getShoppingItem(id: String): CachedShoppingItemEntity?
+
+    @Query("SELECT id FROM cached_shopping_items WHERE pendingSync = 1")
+    suspend fun getPendingShoppingIds(): List<String>
 
     @Query("DELETE FROM cached_shopping_items WHERE pendingSync = 0")
     suspend fun clearSyncedShoppingItems()
@@ -164,8 +179,18 @@ interface MiseDao {
     @Query("UPDATE cached_shopping_items SET shoppingListId = :listId, storeName = :storeName, pendingSync = 1 WHERE id = :id")
     suspend fun moveShoppingItemOffline(id: String, listId: String, storeName: String)
 
-    @Query("UPDATE cached_shopping_items SET pendingSync = 0 WHERE id = :id")
-    suspend fun markShoppingItemSynced(id: String)
+    @Query("UPDATE cached_shopping_items SET pendingDelete = 1, pendingSync = 1 WHERE id = :id")
+    suspend fun markShoppingItemDeleted(id: String)
+
+    /**
+     * Clears the pending flag only if the row still holds the state that was sent, so an edit made while the
+     * request was in flight stays queued instead of being marked synced unsent.
+     */
+    @Query(
+        "UPDATE cached_shopping_items SET pendingSync = 0, pendingCreate = 0 " +
+            "WHERE id = :id AND shoppingListId = :listId AND checked = :checked AND pendingDelete = 0",
+    )
+    suspend fun markShoppingItemSynced(id: String, listId: String, checked: Boolean)
 
     @Query("SELECT * FROM cached_meal_plans ORDER BY date ASC, id ASC")
     fun observeMealPlans(): Flow<List<CachedMealPlanEntity>>
@@ -212,7 +237,7 @@ interface MiseDao {
         CachedMealPlanEntity::class,
         CachedPantryEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class MiseDatabase : RoomDatabase() {
@@ -222,10 +247,19 @@ abstract class MiseDatabase : RoomDatabase() {
         @Volatile
         private var instance: MiseDatabase? = null
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cached_shopping_items ADD COLUMN pendingCreate INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE cached_shopping_items ADD COLUMN pendingDelete INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE cached_shopping_items ADD COLUMN foodId TEXT")
+            }
+        }
+
         /**
          * Process-wide singleton so the UI, WorkManager sync and widgets share one connection pool and one
          * invalidation tracker (writes from the background worker re-emit the UI's Flows).
          * v4 adds updatedAt/searchIndex; older caches are dropped and rebuilt by a full sync.
+         * v5 adds the shopping offline-queue columns with a real migration so queued edits survive the upgrade.
          */
         fun get(context: Context): MiseDatabase =
             instance ?: synchronized(this) {
@@ -233,7 +267,7 @@ abstract class MiseDatabase : RoomDatabase() {
                     context.applicationContext,
                     MiseDatabase::class.java,
                     "mise_mealie.db",
-                ).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_4_5).fallbackToDestructiveMigration().build().also { instance = it }
             }
     }
 }

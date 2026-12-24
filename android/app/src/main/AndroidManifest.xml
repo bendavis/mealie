@@ -7,6 +7,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Cook timers ring on time with the screen off: USE_EXACT_ALARM is granted at install on API 33+;
+         SCHEDULE_EXACT_ALARM covers API 31-32, where it is granted by default. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
 
     <application
         android:name=".MiseApplication"
@@ -46,6 +52,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Kitchen countdown timer with live notification and alarm" />
         </service>
+
+        <receiver
+            android:name=".timer.CookTimerAlarmReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".widget.TonightDinnerWidgetReceiver"

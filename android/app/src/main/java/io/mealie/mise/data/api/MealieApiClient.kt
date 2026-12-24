@@ -124,6 +124,7 @@ data class ShoppingItemDto(
     val display: String? = null,
     val note: String? = null,
     val quantity: Double? = 1.0,
+    val foodId: String? = null,
 )
 
 @Serializable
@@ -133,6 +134,8 @@ data class ShoppingItemPageDto(
 
 @Serializable
 data class ShoppingItemCreateDto(
+    /** Client-chosen id (the server accepts one), so a retried create can be detected instead of duplicated. */
+    val id: String? = null,
     val shoppingListId: String,
     val note: String,
     val foodId: String? = null,

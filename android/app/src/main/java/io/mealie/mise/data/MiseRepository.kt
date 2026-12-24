@@ -231,29 +231,90 @@ class MiseRepository(context: Context) {
             .getOrNull()
     }
 
-    private suspend fun flushPendingShoppingMutations(api: MealieApiService): Int {
-        val pending = dao.getPendingShoppingItems()
-        if (pending.isEmpty()) return 0
-        var flushed = 0
-        for (item in pending) {
-            runCatching {
-                if (item.id.startsWith("local-")) {
-                    api.createShoppingItem(
-                        ShoppingItemCreateDto(
-                            shoppingListId = item.shoppingListId,
-                            note = item.display,
-                            checked = item.checked,
-                        ),
-                    )
+    /** Pushes every queued shopping edit. Callers must hold [shoppingMutex]. */
+    private suspend fun flushPendingShoppingLocked(api: MealieApiService): Int =
+        dao.getPendingShoppingItems().count { pushShoppingItemLocked(api, it) }
+
+    /**
+     * Sends one queued item's create, change or delete. Returns true when the item no longer needs sending.
+     * Network and server errors leave it queued for the next sync; a 404 means the item (or its list) is gone
+     * on the server, so the local row is dropped instead of retrying forever.
+     */
+    private suspend fun pushShoppingItemLocked(api: MealieApiService, item: CachedShoppingItemEntity): Boolean =
+        runCatching {
+            val legacyLocal = item.id.startsWith("local-") // queued before v5; the server picks the id
+            when {
+                item.pendingDelete -> {
+                    val onServer = when {
+                        legacyLocal -> false
+                        item.pendingCreate -> shoppingItemExists(api, item.id)
+                        else -> true
+                    }
+                    if (onServer) {
+                        try {
+                            api.deleteShoppingItem(item.id)
+                        } catch (e: HttpException) {
+                            if (e.code() != 404) throw e
+                        }
+                    }
                     dao.deleteShoppingItemLocal(item.id)
-                } else {
-                    updateShoppingItemFields(api, item.id, item.shoppingListId, item.checked)
-                    dao.markShoppingItemSynced(item.id)
                 }
-                flushed++
+                legacyLocal -> {
+                    api.createShoppingItem(shoppingCreateDto(item, id = null))
+                    dao.deleteShoppingItemLocal(item.id)
+                }
+                item.pendingCreate -> {
+                    // A create whose response was lost may already be on the server: never post it twice.
+                    if (shoppingItemExists(api, item.id)) {
+                        updateShoppingItemFields(api, item.id, item.shoppingListId, item.checked)
+                    } else {
+                        api.createShoppingItem(shoppingCreateDto(item, id = item.id))
+                    }
+                    dao.markShoppingItemSynced(item.id, item.shoppingListId, item.checked)
+                }
+                else -> {
+                    updateShoppingItemFields(api, item.id, item.shoppingListId, item.checked)
+                    dao.markShoppingItemSynced(item.id, item.shoppingListId, item.checked)
+                }
             }
+        }.fold(
+            onSuccess = { true },
+            onFailure = { e ->
+                if (e is HttpException && e.code() == 404) {
+                    Log.w(TAG, "Shopping item ${item.id} is gone on the server; dropping the local copy")
+                    dao.deleteShoppingItemLocal(item.id)
+                    true
+                } else {
+                    Log.w(TAG, "Shopping item ${item.id} stays queued", e)
+                    false
+                }
+            },
+        )
+
+    private suspend fun shoppingItemExists(api: MealieApiService, id: String): Boolean =
+        try {
+            api.getShoppingItemRaw(id)
+            true
+        } catch (e: HttpException) {
+            if (e.code() == 404) false else throw e
         }
-        return flushed
+
+    private fun shoppingCreateDto(item: CachedShoppingItemEntity, id: String?) = ShoppingItemCreateDto(
+        id = id,
+        shoppingListId = item.shoppingListId,
+        // With a food the server already shows its name; repeating it as the note displays "basil basil".
+        note = if (item.foodId != null) "" else item.display,
+        foodId = item.foodId,
+        checked = item.checked,
+    )
+
+    /** Tries to send one item's queued edit right away; if that fails it stays queued for the next sync. */
+    private suspend fun pushShoppingItemNow(id: String) {
+        val api = runCatching { createApi() }.getOrNull() ?: return
+        shoppingMutex.withLock {
+            val row = dao.getShoppingItem(id) ?: return@withLock
+            if (row.pendingSync) pushShoppingItemLocked(api, row)
+        }
     }
 
     /**
@@ -268,7 +329,7 @@ class MiseRepository(context: Context) {
     private suspend fun syncEverything(forceFullRecipes: Boolean): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val api = createApi()
-            val flushed = flushPendingShoppingMutations(api)
+            val flushed = shoppingMutex.withLock { flushPendingShoppingLocked(api) }
             val recipes = syncRecipes(api, forceFull = forceFullRecipes)
             syncShopping(api)
             syncDefaultMealPlans(api)
@@ -423,18 +484,25 @@ class MiseRepository(context: Context) {
             changedRows.size
         }
 
-    private suspend fun syncShopping(api: MealieApiService) {
+    /**
+     * Replaces the cached list with the server's, except rows with queued edits: the server copy of those is
+     * older than the local one, so overwriting them would undo the edit (or resurrect a queued delete).
+     */
+    private suspend fun syncShopping(api: MealieApiService) = shoppingMutex.withLock {
+        // Send anything queued since the last flush first, so the snapshot below already includes it.
+        flushPendingShoppingLocked(api)
         val lists = runCatching { api.getShoppingLists().items }.getOrDefault(emptyList())
         val listNames = lists.associate { it.id to (it.name ?: "List") }
         val items = api.getShoppingItems().items
         db.withTransaction {
+            val pendingIds = dao.getPendingShoppingIds().toSet()
             if (lists.isNotEmpty()) {
                 dao.clearShoppingLists()
                 dao.upsertShoppingLists(lists.map { CachedShoppingListEntity(it.id, it.name ?: "List") })
             }
             dao.clearSyncedShoppingItems()
             dao.upsertShoppingItems(
-                items.map {
+                items.filter { it.id !in pendingIds }.map {
                     CachedShoppingItemEntity(
                         id = it.id,
                         shoppingListId = it.shoppingListId,
@@ -442,6 +510,7 @@ class MiseRepository(context: Context) {
                         display = it.display ?: it.note ?: "Item",
                         checked = it.checked,
                         pendingSync = false,
+                        foodId = it.foodId,
                     )
                 },
             )
@@ -451,9 +520,7 @@ class MiseRepository(context: Context) {
     /** Shopping-only refresh (used after adding items) so a list edit never re-walks the recipe library. */
     suspend fun refreshShopping(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val api = createApi()
-            flushPendingShoppingMutations(api)
-            syncShopping(api)
+            syncShopping(createApi())
         }
     }
 
@@ -740,25 +807,24 @@ class MiseRepository(context: Context) {
     }
 
     suspend fun addShoppingItem(listId: String, storeName: String, note: String, foodId: String? = null): Result<Unit> = ioCatching {
-        val tempId = "local-${UUID.randomUUID()}"
+        // The id is made here and sent with the create, so a retry after a lost response can tell the item
+        // already exists instead of adding it twice.
+        val id = UUID.randomUUID().toString()
         dao.upsertShoppingItem(
             CachedShoppingItemEntity(
-                id = tempId,
+                id = id,
                 shoppingListId = listId,
                 storeName = storeName,
                 display = note.trim(),
                 checked = false,
                 pendingSync = true,
+                pendingCreate = true,
+                foodId = foodId,
             ),
         )
-        runCatching {
-            createApi().createShoppingItem(
-                // With a food the server already shows its name; repeating it as the note displays "basil basil".
-                ShoppingItemCreateDto(shoppingListId = listId, note = if (foodId != null) "" else note.trim(), foodId = foodId),
-            )
-            dao.deleteShoppingItemLocal(tempId)
-            refreshShopping()
-        }
+        pushShoppingItemNow(id)
+        refreshShopping()
+        Unit
     }
 
     suspend fun addRecipeToShoppingList(listId: String, recipeId: String): Result<Unit> = ioCatching {
@@ -779,29 +845,18 @@ class MiseRepository(context: Context) {
 
     suspend fun toggleShoppingItemOffline(item: CachedShoppingItemEntity, checked: Boolean) = withContext(Dispatchers.IO) {
         dao.toggleShoppingItemOffline(item.id, checked)
-        if (!item.id.startsWith("local-")) {
-            runCatching {
-                updateShoppingItemFields(createApi(), item.id, item.shoppingListId, checked)
-                dao.markShoppingItemSynced(item.id)
-            }
-        }
+        pushShoppingItemNow(item.id)
     }
 
     suspend fun moveShoppingItemStore(item: CachedShoppingItemEntity, targetListId: String, targetStoreName: String) = withContext(Dispatchers.IO) {
         dao.moveShoppingItemOffline(item.id, targetListId, targetStoreName)
-        if (!item.id.startsWith("local-")) {
-            runCatching {
-                updateShoppingItemFields(createApi(), item.id, targetListId, item.checked)
-                dao.markShoppingItemSynced(item.id)
-            }
-        }
+        pushShoppingItemNow(item.id)
     }
 
+    /** Hides the item now and keeps a tombstone until the server delete succeeds, so a sync can't bring it back. */
     suspend fun deleteShoppingItem(id: String) = withContext(Dispatchers.IO) {
-        dao.deleteShoppingItemLocal(id)
-        if (!id.startsWith("local-")) {
-            runCatching { createApi().deleteShoppingItem(id) }
-        }
+        dao.markShoppingItemDeleted(id)
+        pushShoppingItemNow(id)
     }
 
     suspend fun setPantryStatus(foodId: String, foodName: String, status: String): Result<Unit> = ioCatching {
@@ -860,6 +915,8 @@ class MiseRepository(context: Context) {
         private const val LONG_READ_TIMEOUT_S = 300
         private val LONG_RUNNING_PATHS = listOf("/api/ai/", "/api/recipes/create/", "/api/parser/")
         private val pantryMutex = Mutex()
+        /** Process-wide: the UI and the background sync worker each build their own repository. */
+        private val shoppingMutex = Mutex()
         private const val KEY_LAST_RECIPE_SYNC = "last_recipe_sync_iso"
         private const val KEY_LAST_SYNC_MS = "last_sync_completed_ms"
         private const val RECIPE_PAGE_SIZE = 100

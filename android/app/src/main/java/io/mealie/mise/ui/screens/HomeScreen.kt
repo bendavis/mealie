@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.mealie.mise.ui.MiseViewModel
+import io.mealie.mise.ui.rememberToday
 import io.mealie.mise.ui.theme.MiseCard
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -57,9 +58,10 @@ fun HomeScreen(
     val pantryItems by viewModel.pantryItems.collectAsState()
     val stats by viewModel.timelineStats.collectAsState()
 
-    val todayIso = remember { LocalDate.now().toString() }
-    val todayLabel = remember {
-        LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d")).uppercase()
+    val today = rememberToday()
+    val todayIso = today.toString()
+    val todayLabel = remember(today) {
+        today.format(DateTimeFormatter.ofPattern("EEEE, MMM d")).uppercase()
     }
     val tonightMeal = remember(mealPlans, todayIso) {
         mealPlans.firstOrNull { it.date == todayIso && it.entryType == "dinner" }

@@ -101,6 +101,7 @@ import io.mealie.mise.data.api.SmartFillSuggestionDto
 import io.mealie.mise.data.local.CachedMealPlanEntity
 import io.mealie.mise.data.local.CachedRecipeEntity
 import io.mealie.mise.ui.MiseViewModel
+import io.mealie.mise.ui.rememberToday
 import io.mealie.mise.ui.theme.MiseCard
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -299,7 +300,7 @@ fun PlanScreen(
     val smartFillResult by viewModel.smartFillResult.collectAsState()
     val smartFillLoading by viewModel.smartFillLoading.collectAsState()
 
-    val today = remember { LocalDate.now() }
+    val today = rememberToday()
     var view by rememberSaveable { mutableStateOf(PlanView.Week) }
     var anchor by rememberSaveable { mutableStateOf(today) }
     var miniMonth by remember { mutableStateOf(YearMonth.from(today)) }
@@ -1621,7 +1622,7 @@ private fun AddToPlanDialog(
     onDismiss: () -> Unit,
     onAdd: (LocalDate, String, CachedRecipeEntity) -> Unit,
 ) {
-    val today = remember { LocalDate.now() }
+    val today = rememberToday()
     var date by remember(initialDate) { mutableStateOf(initialDate) }
     var mealType by remember { mutableStateOf("dinner") }
     var search by remember { mutableStateOf("") }
