@@ -165,6 +165,9 @@ class AppSettings(AppLoggingSettings):
     TOKEN_TIME: int = 48
     """time in hours"""
 
+    OPENFOODFACTS_URL: str | None = None
+    """Base URL of the Open Food Facts server used for pantry barcode lookup and Ask AI, e.g. https://off.example.com"""
+
     @field_validator("TOKEN_TIME")
     @classmethod
     def validate_token_time(cls, v: int) -> int:
